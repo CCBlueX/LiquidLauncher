@@ -46,6 +46,7 @@ minecraft-auth = { workspace = true, optional = true }
 
 serde.workspace = true
 serde_json.workspace = true
+quick-xml = { version = "0.42", features = ["serialize"] }
 
 # Machine architecture when the launcher itself runs emulated (Rosetta, x64 on Windows ARM)
 [target.'cfg(target_os = "macos")'.dependencies]
