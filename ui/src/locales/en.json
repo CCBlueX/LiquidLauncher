@@ -34,7 +34,8 @@
   "main": {
     "welcome": "Welcome back, {name}.",
     "lowMemory": "You are about to launch the client with less than {memory} MB of memory. This may cause performance issues. Do you want to continue?",
-    "startFailed": "Failed to start client: {error}"
+    "startFailed": "Failed to start client: {error}",
+    "attachFailed": "Failed to attach client: {error}"
   },
   "progress": {
     "startingClient": "Starting client...",
@@ -50,6 +51,10 @@
     "openingDownloadPage": "Opening download page... (Attempt {attempt}/{attempts})",
     "downloadingMod": "Downloading mod {name}",
     "launchingBuild": "Launching {commit}...",
+    "attachingClient": "Attaching client...",
+    "askingGameVersion": "Asking the game for its version...",
+    "loadingIntoGame": "Loading {commit} into the game...",
+    "runningInGame": "LiquidBounce runs in Minecraft {version}",
     "settingUp": "Setting up...",
     "checkingJre": "Checking for JRE...",
     "downloadingJre": "Downloading JRE...",
@@ -244,13 +249,21 @@
   "launch": {
     "instance": "Instance",
     "newInstance": "New instance",
+    "blocked": "This JVM was started with attaching disabled",
     "state": {
+      "running": "Running",
+      "blocked": "Blocked",
       "starting": "Starting",
-      "started": "Launched"
+      "started": "Launched",
+      "attaching": "Attaching",
+      "attached": "Attached",
+      "detaching": "Detaching"
     },
     "terminate": "Terminate",
+    "detach": "Detach",
     "log": "Log",
-    "launch": "Launch LiquidBounce"
+    "launch": "Launch LiquidBounce",
+    "attach": "Attach LiquidBounce"
   },
   "errorScreen": {
     "title": "Error Occurred",

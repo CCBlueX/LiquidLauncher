@@ -13,7 +13,7 @@ rust-version.workspace = true
 tauri-build = { version = "^2", features = [] }
 
 [dependencies]
-liquidbounce = { workspace = true, features = ["marketplace", "modrinth"] }
+liquidbounce = { workspace = true, features = ["attach", "marketplace", "modrinth"] }
 liquidlauncher-gui.workspace = true
 liquidlauncher-minecraft = { workspace = true, features = ["auth"] }
 
@@ -28,8 +28,10 @@ anyhow.workspace = true
 backon.workspace = true
 dirs.workspace = true
 uuid.workspace = true
+path-absolutize.workspace = true
 reqwest.workspace = true
 minecraft-auth.workspace = true
+modloader.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

@@ -25,7 +25,7 @@
     let instances = [];
     let instance = null;
     let launching = false;
-    $: starting = launching || instances.some(listed => listed.state === "starting");
+    $: starting = launching || instances.some(listed => listed.state === "starting" || listed.state === "attaching");
 
     let logs = {};
     let logShown = null;
@@ -108,6 +108,7 @@
             ...build,
             changelog: changelog.changelog
         };
+        refreshInstances();
         await updateMods();
     }
 
@@ -179,18 +180,26 @@
 
         if (starting) return;
 
+        const target = instance;
+
         try {
             launching = true;
-            progressState = { max: 0, value: 0, label: { key: "startingClient" }, speed: 0 };
+            progressState = { max: 0, value: 0, label: { key: target ? "attachingClient" : "startingClient" }, speed: 0 };
 
-            await authenticate();
-            await checkMemory();
-            const id = await launchClient();
+            let id;
+            if (target) {
+                id = await attachClient(target.pid);
+            } else {
+                await authenticate();
+                await checkMemory();
+                id = await launchClient();
+            }
             await refreshInstances();
-            instance = instances.find(listed => listed.id === id) ?? null;
+            instance = instances.find(listed => listed.id === id) ?? instance;
         } catch (error) {
-            console.error("Failed to start client:", error);
-            logs[0] = [{ kind: "launcher", level: "ERROR", text: $_("main.startFailed", { values: { error: `${error}` } }) }];
+            const message = $_(target ? "main.attachFailed" : "main.startFailed", { values: { error: `${error}` } });
+            console.error(message);
+            logs[0] = [{ kind: "launcher", level: "ERROR", text: message }];
             logShown = 0;
         } finally {
             launching = false;
@@ -198,8 +207,15 @@
     }
 
     async function refreshInstances() {
-        instances = await invoke("list_instances");
-        instance = instances.find(listed => listed.id === instance?.id) ?? null;
+        try {
+            instances = await invoke("list_instances", { options });
+        } catch (e) {
+            console.error("Failed to list the running instances:", e);
+            return;
+        }
+        const isChosen = listed => instance
+            && ((listed.pid ?? -1) === instance.pid || (listed.id ?? -1) === instance.id);
+        instance = instances.find(isChosen) ?? null;
     }
 
     async function updateClientAccount() {
@@ -235,15 +251,26 @@
         }
     }
 
-    async function launchClient() {
-        await options.store();
-        return invoke("run_client", {
+    function clientArguments() {
+        return {
             client,
             buildId: versionState.currentBuild.buildId,
             options,
-            mods: [...versionState.recommendedMods, ...versionState.customMods],
+            mods: [...versionState.recommendedMods, ...versionState.customMods]
+        };
+    }
+
+    async function launchClient() {
+        await options.store();
+        return invoke("run_client", {
+            ...clientArguments(),
             language: ($languages.find(language => language.code === $locale) ?? english).minecraft
         });
+    }
+
+    async function attachClient(pid) {
+        await options.store();
+        return invoke("load_client", {...clientArguments(), pid});
     }
 
     async function terminateClient() {
@@ -317,10 +344,12 @@
         logShown = event.payload.id;
     });
 
-    onMount(async () => {
+    onMount(() => {
         updateClientAccount();
+        updateData();
         refreshInstances();
-        await updateData();
+        const timer = setInterval(() => document.hidden || refreshInstances(), 3000);
+        return () => clearInterval(timer);
     });
 </script>
 
