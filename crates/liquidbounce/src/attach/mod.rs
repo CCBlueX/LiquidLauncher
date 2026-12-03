@@ -169,7 +169,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
 
     let build = &manifest.build;
     let agent = artifact(data, manifest, "modloader", launcher_data).await?;
-    let loader = ModLoader::new(pid, agent);
+    let loader = ModLoader::new(pid, agent).with_injection();
 
     launcher_data.progress_update(ProgressUpdate::SetLabel(Label::AskingGameVersion));
     let instance = spawn_blocking({
