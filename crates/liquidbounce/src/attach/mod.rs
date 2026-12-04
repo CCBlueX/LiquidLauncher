@@ -23,6 +23,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use async_zip::tokio::read::fs::ZipFileReader;
 use modloader::{Error, Jvm, Loaded, ModLoader};
 use path_absolutize::Absolutize;
 use tokio::fs;
@@ -230,12 +231,15 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
         );
     }
 
-    let library = artifact(data, manifest, "modloader-liquidbounce", launcher_data).await?;
     let Jars {
         optional,
         required,
         addons,
     } = grouped(jars_in(&game_dir.mods()).await?, &manifest.mods);
+    let mut client_jars = Vec::new();
+    if !has_runtime_mod(&required).await {
+        client_jars.push(artifact(data, manifest, "modloader-liquidbounce", launcher_data).await?);
+    }
 
     let mut loaded = Loaded {
         mods: Vec::new(),
@@ -265,7 +269,6 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
         "Loading {} into the game...",
         build.commit_id
     )));
-    let mut client_jars = vec![library];
     client_jars.extend(required);
     let with_addons = client_jars.iter().chain(&addons).cloned().collect();
     let part = match load_jars(&loader, with_addons, &properties).await {
@@ -287,9 +290,26 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
 
 pub async fn unload(loader: &ModLoader) -> Result<Vec<String>, Error> {
     let loader = loader.clone();
-    spawn_blocking(move || loader.unload("modloader-liquidbounce"))
+    spawn_blocking(move || loader.unload("liquidbounce"))
         .await
         .map_err(io::Error::other)?
+}
+
+async fn has_runtime_mod(jars: &[PathBuf]) -> bool {
+    for jar in jars {
+        let Ok(zip) = ZipFileReader::new(jar).await else {
+            continue;
+        };
+        if zip.file().entries().iter().any(|entry| {
+            entry
+                .filename()
+                .as_str()
+                .is_ok_and(|name| name == "META-INF/services/net.ccbluex.modloader.api.RuntimeMod")
+        }) {
+            return true;
+        }
+    }
+    false
 }
 
 async fn load_jars(
