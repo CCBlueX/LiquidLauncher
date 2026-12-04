@@ -27,9 +27,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../jsconfig.json
       ../src
       ../public
-      ../src-tauri
+      ../Cargo.toml
+      ../Cargo.lock
+      ../crates
       ../packaging/linux/net.ccbluex.liquidlauncher.metainfo.xml
-    ]) (lib.fileset.maybeMissing ../src-tauri/target);
+    ]) (lib.fileset.maybeMissing ../target);
   };
 
   # Refresh outputHash whenever bun.lock changes
@@ -72,10 +74,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
     outputHashMode = "recursive";
   };
 
-  cargoRoot = "src-tauri";
-  buildAndTestSubdir = finalAttrs.cargoRoot;
+  buildAndTestSubdir = "crates/launcher";
   cargoLock = {
-    lockFile = ../src-tauri/Cargo.lock;
+    lockFile = ../Cargo.lock;
     allowBuiltinFetchGit = true;
   };
 

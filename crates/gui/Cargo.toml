@@ -1,0 +1,30 @@
+[package]
+name = "liquidlauncher-gui"
+description = "What the Tauri apps of LiquidLauncher share: windows, webviews, running games, options"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+liquidbounce = { workspace = true, features = ["modrinth"] }
+liquidlauncher-minecraft = { workspace = true, features = ["auth"] }
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+minecraft-auth.workspace = true
+directories = "^6.0.0"
+rand = "^0.10.2"
+
+[target.'cfg(windows)'.dependencies]
+os_info.workspace = true
+
+# Wayland blur, until tauri-apps/window-vibrancy has it
+[target.'cfg(target_os = "linux")'.dependencies]
+window-vibrancy = { git = "https://github.com/1zun4/window-vibrancy", rev = "1c64824821ab2bea3b35bdff893ea382b672cf34" }
