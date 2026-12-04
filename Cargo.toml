@@ -20,12 +20,12 @@ tracing = "^0.1"
 tokio = { version = "^1", features = ["full"] }
 anyhow = "^1.0"
 backon = { version = "^1.6.0", default-features = false, features = ["tokio-sleep"] }
-dirs = "^5.0"
+dirs = "^7.0"
 os_info = "3"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.2", features = ["serde", "v4"] }
 path-absolutize = "^4.0.1"
-tauri = { version = "^2.11", features = ["macos-private-api"] }
+tauri = { version = "~2.12.7", features = ["macos-private-api"] }
 reqwest = { version = "0.13.1", default-features = false, features = ["http2", "charset", "rustls", "system-proxy", "gzip", "json"] }
 minecraft-auth = "0.1.1"
 serde = { version = "1.0", features = ["derive"] }

@@ -36,11 +36,11 @@ serde_json.workspace = true
 # Tauri Plugins
 # which must match package.json dependencies
 tauri.workspace = true
-tauri-plugin-process = "^2.3.1"
-tauri-plugin-dialog = "^2.7.2"
-tauri-plugin-opener = "^2.5.4"
-tauri-plugin-updater = "^2.10.1"
-tauri-plugin-clipboard-manager = "^2.3.2"
+tauri-plugin-process = "^2.4.0"
+tauri-plugin-dialog = "~2.8.4"
+tauri-plugin-opener = "^2.7.3"
+tauri-plugin-updater = "^2.14.1"
+tauri-plugin-clipboard-manager = "^2.5.0"
 tauri-plugin-wayland-nvidia-quirk = "^0.1"
 
 [features]

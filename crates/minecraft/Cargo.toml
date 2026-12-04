@@ -31,14 +31,14 @@ sanitize-filename = "0.6.0"
 path-absolutize.workspace = true
 
 os_info.workspace = true
-sysinfo = "^0.39.6"
+sysinfo = "^0.40.5"
 
 regex = "1.7.0"
 uuid = { workspace = true, optional = true }
 chrono.workspace = true
 md5 = { version = "^0.8.1", optional = true }
 sha1 = "^0.11.0"
-sha2 = "0.10"
+sha2 = "0.11"
 base16ct = { version = "^1.0.0", features = ["alloc"] }
 
 reqwest.workspace = true
@@ -52,7 +52,7 @@ serde_json.workspace = true
 sysctl = "^0.7"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "^0.61", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "^0.101", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [features]
 auth = ["dep:minecraft-auth", "dep:md5", "dep:uuid"]

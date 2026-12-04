@@ -28,12 +28,12 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 /// Get the total memory of the system in bytes
-pub fn sys_memory() -> u64 {
+pub fn sys_memory() -> Result<u64> {
     let sys = System::new_with_specifics(
         RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
-    );
+    )?;
 
-    sys.total_memory()
+    Ok(sys.total_memory())
 }
 
 pub const OS: OperatingSystem = if cfg!(target_os = "windows") {

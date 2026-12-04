@@ -51,8 +51,9 @@ pub(crate) async fn check_system() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn sys_memory() -> u64 {
-    utils::sys_memory() / (1024 * 1024)
+pub(crate) fn sys_memory() -> Result<u64, String> {
+    let bytes = utils::sys_memory().map_err(|e| format!("{}", e))?;
+    Ok(bytes / (1024 * 1024))
 }
 
 /// The OS language as a BCP 47 tag; the webviews do not report it reliably.
