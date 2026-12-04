@@ -63,7 +63,7 @@ LiquidLauncher is using Tauri and is written in the programming language Rust, s
 
 ```sh
 git clone --recurse-submodules https://github.com/CCBlueX/LiquidLauncher
-cd LiquidLauncher
+cd LiquidLauncher/ui
 bun install && bun run build
 bun run launcher dev    # start the launcher
 bun run launcher build  # or build it

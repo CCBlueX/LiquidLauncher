@@ -18,8 +18,8 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in
         rec {
-          liquidlauncher-unwrapped = pkgs.callPackage ./nix/liquidlauncher-unwrapped.nix { };
-          liquidlauncher = pkgs.callPackage ./nix/liquidlauncher.nix { inherit liquidlauncher-unwrapped; };
+          liquidlauncher-unwrapped = pkgs.callPackage ./packaging/nix/liquidlauncher-unwrapped.nix { };
+          liquidlauncher = pkgs.callPackage ./packaging/nix/liquidlauncher.nix { inherit liquidlauncher-unwrapped; };
           default = liquidlauncher;
         }
       );

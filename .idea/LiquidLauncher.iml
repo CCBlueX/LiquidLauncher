@@ -2,8 +2,12 @@
 <module type="EMPTY_MODULE" version="4">
   <component name="NewModuleRootManager">
     <content url="file://$MODULE_DIR$">
+      <sourceFolder url="file://$MODULE_DIR$/crates/gui/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/crates/launcher/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/liquidbounce/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crates/minecraft/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
+      <excludeFolder url="file://$MODULE_DIR$/ui/node_modules" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

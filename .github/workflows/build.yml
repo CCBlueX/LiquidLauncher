@@ -67,6 +67,7 @@ jobs:
           shared-key: shared
 
       - name: install app dependencies and build it
+        working-directory: ui
         run: |
           bun install
           bun run build
@@ -80,7 +81,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
         with:
           projectPath: crates/launcher
-          tauriScript: bunx tauri
+          tauriScript: bun run --cwd ../../ui launcher
           args: >-
             ${{ matrix.args }}
           tagName: >-
@@ -104,7 +105,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         with:
           projectPath: crates/launcher
-          tauriScript: bunx tauri
+          tauriScript: bun run --cwd ../../ui launcher
           args: >-
             ${{ matrix.args }} --config {"bundle":{"createUpdaterArtifacts":false}}
 

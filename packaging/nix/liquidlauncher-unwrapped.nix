@@ -15,23 +15,21 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "liquidlauncher-unwrapped";
-  version = (lib.importJSON ../package.json).version;
+  version = (lib.importJSON ../../ui/package.json).version;
 
   src = lib.fileset.toSource {
-    root = ../.;
+    root = ../..;
     fileset = lib.fileset.difference (lib.fileset.unions [
-      ../index.html
-      ../package.json
-      ../bun.lock
-      ../vite.config.js
-      ../jsconfig.json
-      ../src
-      ../public
-      ../Cargo.toml
-      ../Cargo.lock
-      ../crates
-      ../packaging/linux/net.ccbluex.liquidlauncher.metainfo.xml
-    ]) (lib.fileset.maybeMissing ../target);
+      ../../ui
+      ../../Cargo.toml
+      ../../Cargo.lock
+      ../../crates
+      ../linux/net.ccbluex.liquidlauncher.metainfo.xml
+    ]) (lib.fileset.unions [
+      (lib.fileset.maybeMissing ../../target)
+      (lib.fileset.maybeMissing ../../ui/node_modules)
+      (lib.fileset.maybeMissing ../../ui/dist)
+    ]);
   };
 
   # Refresh outputHash whenever bun.lock changes
@@ -50,6 +48,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     buildPhase = ''
       runHook preBuild
 
+      cd ui
       bun install \
         --cpu="*" \
         --frozen-lockfile \
@@ -76,14 +75,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   buildAndTestSubdir = "crates/launcher";
   cargoLock = {
-    lockFile = ../Cargo.lock;
+    lockFile = ../../Cargo.lock;
     allowBuiltinFetchGit = true;
   };
 
   postPatch = ''
-    cp -r ${finalAttrs.node_modules}/node_modules .
-    chmod -R +w node_modules
-    patchShebangs --build node_modules
+    cp -r ${finalAttrs.node_modules}/node_modules ui/
+    chmod -R +w ui/node_modules
+    patchShebangs --build ui/node_modules
   '';
 
   # Updater artifacts need upstream's signing key

@@ -3,10 +3,10 @@
   "version": "0.7.1",
   "identifier": "net.ccbluex.liquidlauncher",
   "build": {
-    "beforeBuildCommand": { "script": "bun run build", "cwd": "../.." },
-    "beforeDevCommand": { "script": "bun run dev", "cwd": "../..", "wait": false },
+    "beforeBuildCommand": { "script": "bun run build", "cwd": "../../ui" },
+    "beforeDevCommand": { "script": "bun run dev", "cwd": "../../ui", "wait": false },
     "devUrl": "http://localhost:5173",
-    "frontendDist": "../../dist"
+    "frontendDist": "../../ui/dist"
   },
   "app": {
     "withGlobalTauri": true,

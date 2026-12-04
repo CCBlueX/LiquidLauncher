@@ -1,6 +1,6 @@
-/node_modules/
-/public/build/
-/dist
+/ui/node_modules/
+/ui/public/build/
+/ui/dist
 /tauri
 
 .DS_Store
