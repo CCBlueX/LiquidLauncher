@@ -1,0 +1,52 @@
+[package]
+name = "liquidlauncher"
+description = "A custom Minecraft launcher for LiquidBounce"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "^2", features = [] }
+
+[dependencies]
+liquidbounce = { workspace = true, features = ["marketplace", "modrinth"] }
+liquidlauncher-gui.workspace = true
+liquidlauncher-minecraft = { workspace = true, features = ["auth"] }
+
+# Log
+tracing.workspace = true
+tracing-subscriber = { version = "^0.3", features = ["fmt", "env-filter"] }
+tracing-appender = "^0.2"
+
+tokio.workspace = true
+sys-locale = "0.3"
+anyhow.workspace = true
+backon.workspace = true
+dirs.workspace = true
+uuid.workspace = true
+reqwest.workspace = true
+minecraft-auth.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Tauri Plugins
+# which must match package.json dependencies
+tauri.workspace = true
+tauri-plugin-process = "^2.3.1"
+tauri-plugin-dialog = "^2.7.2"
+tauri-plugin-opener = "^2.5.4"
+tauri-plugin-updater = "^2.10.1"
+tauri-plugin-clipboard-manager = "^2.3.2"
+tauri-plugin-wayland-nvidia-quirk = "^0.1"
+
+[features]
+# by default Tauri runs in production mode
+# when `tauri dev` runs it is executed with `cargo run --no-default-features` if `devPath` is an URL
+default = [ "custom-protocol" ]
+# this feature is used used for production builds where `devPath` points to the filesystem
+# DO NOT remove this
+custom-protocol = [ "tauri/custom-protocol" ]

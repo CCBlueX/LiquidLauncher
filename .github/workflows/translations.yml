@@ -1,12 +1,12 @@
 name: Translations
 
-# Publishes src/locales to CCBlueX/Translations, which serves it at i18n.liquidbounce.net.
+# Publishes ui/src/locales to CCBlueX/Translations, which serves it at i18n.liquidbounce.net.
 on:
   push:
     branches:
       - main
     paths:
-      - src/locales/**
+      - ui/src/locales/**
   release:
     types:
       - published
@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          translations/scripts/sync.sh launcher source src/locales "origin/${{ github.event.repository.default_branch }}"
+          translations/scripts/sync.sh launcher source ui/src/locales "origin/${{ github.event.repository.default_branch }}"
           cd translations
           git add -A
           if git diff --cached --quiet; then

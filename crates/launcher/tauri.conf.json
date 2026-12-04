@@ -1,0 +1,87 @@
+{
+  "productName": "LiquidLauncher",
+  "version": "0.7.1",
+  "identifier": "net.ccbluex.liquidlauncher",
+  "build": {
+    "beforeBuildCommand": { "script": "bun run build", "cwd": "../../ui" },
+    "beforeDevCommand": { "script": "bun run dev", "cwd": "../../ui", "wait": false },
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../ui/dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "title": "LiquidLauncher",
+        "label": "main",
+        "width": 1000,
+        "minWidth": 1000,
+        "height": 670,
+        "minHeight": 670,
+        "resizable": true,
+        "fullscreen": false,
+        "transparent": true,
+        "decorations": false,
+        "center": true,
+        "shadow": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "category": "Game",
+    "copyright": "CCBlueX",
+    "publisher": "CCBlueX",
+    "externalBin": [],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "A custom Minecraft launcher for LiquidBounce",
+    "longDescription": "Installs, updates and starts LiquidBounce, a free and open-source Minecraft hacked client, together with Minecraft, the mod loader, Java and your mods.",
+    "license": "GPL-3.0",
+    "licenseFile": "../../LICENSE",
+    "resources": [],
+    "targets": "all",
+    "createUpdaterArtifacts": "v1Compatible",
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "",
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      }
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      },
+      "deb": {
+        "files": {
+          "/usr/share/metainfo/net.ccbluex.liquidlauncher.metainfo.xml": "../../packaging/linux/net.ccbluex.liquidlauncher.metainfo.xml"
+        }
+      }
+    },
+    "macOS": {
+      "entitlements": null,
+      "exceptionDomain": "",
+      "frameworks": [],
+      "providerShortName": null,
+      "signingIdentity": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU1QkM5MTlDREQ4NkEzNjMKUldSam80YmRuSkc4NVNxS2MzYVZPN1I4a283RkdsS0lPTjVjRWlxQ1JhdzFZUkRtc0c1eEtqSzQK",
+      "endpoints": [
+        "https://github.com/CCBlueX/LiquidLauncher/releases/latest/download/latest.json",
+        "https://api.liquidbounce.net/launcher/updates/{{target}}/{{arch}}/{{bundle_type}}"
+      ]
+    }
+  }
+}
