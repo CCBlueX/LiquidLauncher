@@ -19,7 +19,7 @@
 
 use anyhow::Result;
 use sha1::{Digest, Sha1};
-use sha2::{Digest as _, Sha256};
+use sha2::Sha256;
 use std::path::PathBuf;
 
 pub fn sha1sum(path: &PathBuf) -> Result<String> {

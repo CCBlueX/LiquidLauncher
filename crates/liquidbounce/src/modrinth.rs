@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use async_zip::tokio::read::fs::ZipFileReader;
 use futures::future::join_all;
 use reqwest::{IntoUrl, Url};
 use serde::de::DeserializeOwned;
@@ -34,7 +33,7 @@ use tokio::{fs, task::spawn_blocking};
 use tracing::warn;
 
 use crate::client_api::{LoaderMod, ModSource};
-use liquidlauncher_minecraft::utils::sha1sum;
+use liquidlauncher_minecraft::utils::{sha1sum, zip_entry};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 const API: &str = "https://api.modrinth.com/v2";
@@ -394,21 +393,9 @@ struct FabricMod {
 
 /// What a jar's `fabric.mod.json` says about it, if it has one.
 async fn fabric_mod(jar: PathBuf) -> Option<FabricMod> {
-    let zip = ZipFileReader::new(jar).await.ok()?;
-    let index = zip.file().entries().iter().position(|entry| {
-        entry
-            .filename()
-            .as_str()
-            .is_ok_and(|name| name == "fabric.mod.json")
-    })?;
-    let mut json = String::new();
-    zip.reader_with_entry(index)
-        .await
-        .ok()?
-        .read_to_string_checked(&mut json)
-        .await
-        .ok()?;
-    serde_json::from_str(&json).ok()
+    let file = fs::File::open(jar).await.ok()?;
+    let json = zip_entry(file, |name| name == "fabric.mod.json").await.ok()??;
+    serde_json::from_slice(&json).ok()
 }
 
 /// The jars in `dir`, by name.
