@@ -31,7 +31,7 @@ sanitize-filename = "0.6.0"
 path-absolutize.workspace = true
 
 os_info.workspace = true
-sysinfo = "^0.39.6"
+sysinfo = "^0.40.3"
 
 regex = "1.7.0"
 uuid = { workspace = true, optional = true }
