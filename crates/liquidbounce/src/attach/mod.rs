@@ -23,7 +23,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use async_zip::tokio::read::fs::ZipFileReader;
 use modloader::{Error, Jvm, Loaded, ModLoader};
 use path_absolutize::Absolutize;
 use tokio::fs;
@@ -38,6 +37,7 @@ use crate::instance::{Instance, InstanceState};
 use liquidlauncher_minecraft::launcher::LauncherData;
 use crate::prelauncher::{self, DownloadPage};
 use liquidlauncher_minecraft::progress::{Label, ProgressReceiver, ProgressUpdate};
+use liquidlauncher_minecraft::utils::zip_entry;
 
 const OLDEST: [u32; 2] = [26, 3];
 
@@ -293,15 +293,11 @@ pub async fn unload(loader: &ModLoader) -> Result<Vec<String>, Error> {
 
 async fn has_runtime_mod(jars: &[PathBuf]) -> bool {
     for jar in jars {
-        let Ok(zip) = ZipFileReader::new(jar).await else {
+        let Ok(file) = fs::File::open(jar).await else {
             continue;
         };
-        if zip.file().entries().iter().any(|entry| {
-            entry
-                .filename()
-                .as_str()
-                .is_ok_and(|name| name == "META-INF/services/net.ccbluex.modloader.api.RuntimeMod")
-        }) {
+        let service = zip_entry(file, |name| name == "META-INF/services/net.ccbluex.modloader.api.RuntimeMod");
+        if service.await.is_ok_and(|entry| entry.is_some()) {
             return true;
         }
     }
