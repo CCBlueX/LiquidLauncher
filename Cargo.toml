@@ -15,7 +15,7 @@ rust-version = "1.95"
 liquidbounce = { path = "crates/liquidbounce" }
 liquidlauncher-gui = { path = "crates/gui" }
 liquidlauncher-minecraft = { path = "crates/minecraft" }
-async_zip = { version = "^0.0.18", features = ["chrono", "tokio-fs", "deflate"] }
+async_zip = { version = "^0.0.19", features = ["chrono", "tokio-fs", "deflate"] }
 tracing = "^0.1"
 tokio = { version = "^1", features = ["full"] }
 anyhow = "^1.0"

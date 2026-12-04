@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use async_zip::tokio::read::fs::ZipFileReader;
 use serde::Deserialize;
 use tokio::fs;
+
+use crate::utils::zip_entry;
 
 #[derive(Deserialize)]
 struct GameVersion {
@@ -27,19 +28,10 @@ pub async fn setup_options(game_dir: &Path, client_jar: &Path, language: &str) -
 
 /// The data version in the client jar's `version.json`.
 async fn world_version(client_jar: &Path) -> Result<u32> {
-    let zip = ZipFileReader::new(client_jar).await?;
-    let index = zip
-        .file()
-        .entries()
-        .iter()
-        .position(|entry| entry.filename().as_str().is_ok_and(|name| name == "version.json"))
-        .context("The client JAR has no version.json")?;
-    let mut json = String::new();
-    zip.reader_with_entry(index)
+    let json = zip_entry(fs::File::open(client_jar).await?, |name| name == "version.json")
         .await?
-        .read_to_string_checked(&mut json)
-        .await?;
-    Ok(serde_json::from_str::<GameVersion>(&json)?.world_version)
+        .context("The client JAR has no version.json")?;
+    Ok(serde_json::from_slice::<GameVersion>(&json)?.world_version)
 }
 
 #[cfg(test)]

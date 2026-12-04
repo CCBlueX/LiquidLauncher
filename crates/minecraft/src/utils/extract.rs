@@ -19,12 +19,12 @@
 
 use anyhow::{Context, Result};
 use async_compression::tokio::bufread::GzipDecoder;
-use async_zip::base::read::seek::ZipFileReader;
+use async_zip::base::read1::seek::ZipArchiveReader;
 use std::path::{Path, PathBuf};
 use tokio::fs::{create_dir_all, OpenOptions};
 use tokio::io;
-use tokio::io::{AsyncRead, AsyncSeek, BufReader};
-use tokio_util::compat::FuturesAsyncReadCompatExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, BufReader};
+use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 
 /// Extracts everything from the ZIP archive to the output directory
 ///
@@ -33,10 +33,13 @@ pub async fn zip_extract<R>(archive: R, out_dir: &Path) -> Result<()>
 where
     R: AsyncRead + AsyncSeek + Unpin,
 {
-    let mut reader = ZipFileReader::with_tokio(BufReader::new(archive)).await?;
-    for index in 0..reader.file().entries().len() {
-        let entry = reader.file().entries().get(index).unwrap();
-        let file_name = entry.filename().as_str()?.to_owned();
+    let mut reader = ZipArchiveReader::open(BufReader::new(archive).compat()).await?;
+    for index in 0..reader.cdrs().len() {
+        let file_name = reader.cdrs()[index]
+            .insecure_file_name
+            .as_str()
+            .context("A ZIP entry name is not UTF-8")?
+            .to_owned();
 
         let path = out_dir.join(sanitize_file_path(&file_name));
         // If the filename of the entry ends with '/', it is treated as a directory.
@@ -45,7 +48,7 @@ where
         // https://github.com/python/cpython/blob/820ef62833bd2d84a141adedd9a05998595d6b6d/Lib/zipfile.py#L528
         let entry_is_dir = file_name.ends_with('/');
 
-        let mut entry_reader = reader.reader_without_entry(index).await?.compat();
+        let mut entry_reader = reader.file(index).await?.compat();
 
         if entry_is_dir {
             // The directory may have been created if iteration is out of order.
@@ -70,6 +73,24 @@ where
         }
     }
     Ok(())
+}
+
+/// The contents of the first ZIP entry whose name `matches`, if there is one.
+pub async fn zip_entry<R>(archive: R, matches: impl Fn(&str) -> bool) -> Result<Option<Vec<u8>>>
+where
+    R: AsyncRead + AsyncSeek + Unpin,
+{
+    let mut reader = ZipArchiveReader::open(BufReader::new(archive).compat()).await?;
+    let Some(index) = reader
+        .cdrs()
+        .iter()
+        .position(|cdr| cdr.insecure_file_name.as_str().is_some_and(&matches))
+    else {
+        return Ok(None);
+    };
+    let mut contents = Vec::new();
+    reader.file(index).await?.compat().read_to_end(&mut contents).await?;
+    Ok(Some(contents))
 }
 
 pub async fn tar_gz_extract<R>(archive: R, out_dir: &Path) -> Result<()>

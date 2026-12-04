@@ -21,7 +21,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use async_zip::base::read::mem::ZipFileReader;
+use std::io::Cursor;
 use tokio::fs;
 use tracing::*;
 
@@ -37,7 +37,7 @@ use liquidlauncher_minecraft::progress::{
     get_max, get_progress, Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use liquidlauncher_minecraft::version::{VersionManifest, VersionProfile};
-use liquidlauncher_minecraft::utils::{download_file, download_request, get_maven_artifact_path};
+use liquidlauncher_minecraft::utils::{download_file, download_request, get_maven_artifact_path, zip_entry};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 use backon::{ExponentialBuilder, Retryable};
@@ -324,34 +324,14 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
 
                     // Extract bytes
                     if *extract {
-                        let reader = ZipFileReader::new(retrieved_bytes).await?;
-
-                        // Find .JAR file in archive and get index of it
-                        let index_of_file_to_extract = reader
-                            .file()
-                            .entries()
-                            .iter()
-                            .position(|x| {
-                                x.filename()
-                                    .as_str()
-                                    .is_ok_and(|name| name.ends_with(".jar"))
-                            })
+                        // Find .JAR file in archive
+                        zip_entry(Cursor::new(retrieved_bytes), |name| name.ends_with(".jar"))
+                            .await?
                             .ok_or_else(|| {
                                 LauncherError::InvalidVersionProfile(
                                     "There is no JAR in the downloaded archive".to_string(),
                                 )
-                            })?;
-                        let entry = &reader.file().entries()[index_of_file_to_extract];
-
-                        // Read file to extract
-                        let mut output = Vec::with_capacity(entry.uncompressed_size() as usize);
-                        reader
-                            .reader_with_entry(index_of_file_to_extract)
-                            .await?
-                            .read_to_end_checked(&mut output)
-                            .await?;
-
-                        output
+                            })?
                     } else {
                         retrieved_bytes
                     }
