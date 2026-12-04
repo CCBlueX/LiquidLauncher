@@ -22,12 +22,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Window};
 use tracing::{debug, error, info};
 
-use super::data_directory;
-use liquidbounce::client_api::{Client, UserInformation};
-use crate::gui::AppState;
-use liquidlauncher_gui::options::Options;
 use liquidlauncher_gui::webview::show_msa_login_webview;
-use liquidbounce::auth::{shared, ClientAccountAuthenticator};
 use liquidlauncher_minecraft::auth::MinecraftAccount;
 
 #[tauri::command]
@@ -68,82 +63,6 @@ pub(crate) async fn login_microsoft_webview(window: Window) -> Result<MinecraftA
         .map_err(|e| format!("{}", e))?;
 
     Ok(account)
-}
-
-#[tauri::command]
-pub(crate) async fn client_account(
-    client: Client,
-    options: Options,
-) -> Result<Option<UserInformation>, String> {
-    let data = data_directory(&options).await?;
-    let Some(mut account) = shared::read(&data)
-        .await
-        .map_err(|e| format!("unable to read client account: {:?}", e))?
-    else {
-        return Ok(None);
-    };
-
-    if account.is_expired() {
-        account = shared::renew(&data, account)
-            .await
-            .map_err(|e| format!("unable to update access token: {:?}", e))?;
-    }
-
-    client
-        .fetch_user(&account)
-        .await
-        .map(Some)
-        .map_err(|e| format!("unable to fetch user information: {:?}", e))
-}
-
-#[tauri::command]
-pub(crate) async fn client_account_authenticate(
-    client: Client,
-    options: Options,
-    app_state: tauri::State<'_, AppState>,
-) -> Result<UserInformation, String> {
-    ensure_client_stopped(&app_state)?;
-
-    let account = ClientAccountAuthenticator::start_auth(|uri| {
-        let _ = tauri_plugin_opener::open_url(uri, None::<&str>);
-    })
-        .await
-        .map_err(|e| format!("{}", e))?;
-
-    let user = client
-        .fetch_user(&account)
-        .await
-        .map_err(|e| format!("unable to fetch user information: {:?}", e))?;
-
-    shared::write(&data_directory(&options).await?, Some(&account))
-        .await
-        .map_err(|e| format!("unable to store client account: {:?}", e))?;
-    Ok(user)
-}
-
-#[tauri::command]
-pub(crate) async fn client_account_logout(
-    options: Options,
-    app_state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
-    ensure_client_stopped(&app_state)?;
-
-    shared::write(&data_directory(&options).await?, None)
-        .await
-        .map_err(|e| format!("unable to store client account: {:?}", e))
-}
-
-fn ensure_client_stopped(app_state: &AppState) -> Result<(), String> {
-    let running = !app_state
-        .runner_instances
-        .lock()
-        .map_err(|e| format!("unable to lock runner instances: {:?}", e))?
-        .is_empty();
-
-    if running {
-        return Err("close LiquidBounce first, it would overwrite the account when it exits".to_string());
-    }
-    Ok(())
 }
 
 #[tauri::command]

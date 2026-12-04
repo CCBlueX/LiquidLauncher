@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/minecraft", "crates/liquidbounce", "crates/gui", "crates/launcher"]
+members = ["crates/minecraft", "crates/liquidbounce", "crates/gui", "crates/launcher", "crates/injector"]
 resolver = "2"
 
 [workspace.package]
@@ -26,6 +26,8 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.2", features = ["serde", "v4"] }
 path-absolutize = "^4.0.1"
 tauri = { version = "^2.11", features = ["macos-private-api"] }
+tauri-plugin-opener = "^2.5.4"
+window-vibrancy = { git = "https://github.com/1zun4/window-vibrancy", rev = "1c64824821ab2bea3b35bdff893ea382b672cf34" }
 reqwest = { version = "0.13.1", default-features = false, features = ["http2", "charset", "rustls", "system-proxy", "gzip", "json"] }
 minecraft-auth = "0.1.1"
 modloader = { git = "https://github.com/CCBlueX/ModLoader" }

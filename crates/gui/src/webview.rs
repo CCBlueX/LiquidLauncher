@@ -36,6 +36,7 @@ use tracing::{debug, info};
 use liquidbounce::prelauncher::DownloadPage;
 
 use crate::runner::{Runner, ShareableWindow};
+use crate::AppState;
 
 const MAX_DOWNLOAD_ATTEMPTS: u8 = 2;
 
@@ -91,7 +92,11 @@ async fn show_webview(url: Url, window: &Arc<Mutex<tauri::Window>>) -> Result<St
         .ok_or_else(|| anyhow!("Failed to get window"))?;
     let len = app.webview_windows().len();
 
-    let download_view = WebviewWindowBuilder::new(app, format!("download_view-{}", len), WebviewUrl::External(url))
+    let mut download_view = WebviewWindowBuilder::new(app, format!("download_view-{}", len), WebviewUrl::External(url));
+    if let Some(directory) = app.state::<AppState>().webview_dir() {
+        download_view = download_view.data_directory(directory);
+    }
+    let download_view = download_view
         .title("Download of LiquidBounce JAR")
         .visible(true)
         .always_on_top(true)

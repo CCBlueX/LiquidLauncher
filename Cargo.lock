@@ -2643,6 +2643,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "liquidbounce-injector"
+version = "0.7.1"
+dependencies = [
+ "anyhow",
+ "liquidbounce",
+ "liquidlauncher-gui",
+ "liquidlauncher-minecraft",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-wayland-nvidia-quirk",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "liquidlauncher"
 version = "0.7.1"
 dependencies = [
@@ -2653,9 +2673,6 @@ dependencies = [
  "liquidlauncher-gui",
  "liquidlauncher-minecraft",
  "minecraft-auth",
- "modloader",
- "path-absolutize",
- "reqwest",
  "serde",
  "serde_json",
  "tauri",
@@ -2678,15 +2695,20 @@ name = "liquidlauncher-gui"
 version = "0.7.1"
 dependencies = [
  "anyhow",
+ "backon",
  "directories",
  "liquidbounce",
  "liquidlauncher-minecraft",
  "minecraft-auth",
+ "modloader",
  "os_info",
+ "path-absolutize",
  "rand",
+ "reqwest",
  "serde",
  "serde_json",
  "tauri",
+ "tauri-plugin-opener",
  "tokio",
  "tracing",
  "window-vibrancy 0.9.0",

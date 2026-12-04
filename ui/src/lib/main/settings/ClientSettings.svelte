@@ -18,6 +18,7 @@
     export let client;
     export let options;
     export let versionState;
+    export let mods = true;
 
     const dispatch = createEventDispatcher();
 
@@ -138,7 +139,9 @@
         </SettingWrapper>
     {/if}
 
-    <Mods {client} {options} {versionState} on:browse={() => show({ name: "modrinth" })} on:updateMods on:updateModStates />
+    {#if mods}
+        <Mods {client} {options} {versionState} on:browse={() => show({ name: "modrinth" })} on:updateMods on:updateModStates />
+    {/if}
 
     {#if library}
         {#each library.sections as section (section.type)}

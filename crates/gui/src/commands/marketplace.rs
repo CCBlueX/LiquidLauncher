@@ -20,26 +20,26 @@
 use anyhow::Context;
 use tauri::State;
 
-use super::{data_directory, failed, search_query};
+use super::{failed, search_query};
 use liquidbounce::builds;
 use liquidbounce::client_api::Client;
-use crate::gui::AppState;
+use liquidbounce::game_dir::GameDir;
+use crate::AppState;
 use liquidbounce::marketplace::view::{self, Browse, Detail, Library, Remote, Selected};
 use liquidbounce::marketplace::{self, api, ItemType, SubscribedItem};
-use liquidlauncher_gui::options::Options;
-use liquidbounce::game_dir::GameDir;
+use crate::options::Options;
 
 /// Takes the options from the frontend, like `run_client`: Settings stores them only once it
 /// closes, so the stored ones may point at another data directory.
-async fn game_dir(options: &Options) -> anyhow::Result<GameDir> {
-    let data = data_directory(options).await.map_err(anyhow::Error::msg)?;
-    Ok(GameDir::new(data))
+async fn game_dir(app_state: &AppState, options: &Options) -> anyhow::Result<GameDir> {
+    let (_, game) = app_state.folders(options).await.map_err(anyhow::Error::msg)?;
+    Ok(game)
 }
 
 /// The installed add-ons, themes and scripts. Without `check` it reads the disk alone and returns at
 /// once.
 #[tauri::command]
-pub(crate) async fn get_marketplace_library(
+pub async fn get_marketplace_library(
     client: Client,
     options: Options,
     check: bool,
@@ -61,13 +61,13 @@ pub(crate) async fn get_marketplace_library(
         build: build.as_ref(),
         latest: options.version_options.build_id == -1,
     };
-    async { view::library(&game_dir(&options).await?, &selected, remote).await }
+    async { view::library(&game_dir(&app_state, &options).await?, &selected, remote).await }
         .await
         .map_err(failed("read the marketplace subscriptions"))
 }
 
 #[tauri::command]
-pub(crate) async fn browse_marketplace(
+pub async fn browse_marketplace(
     client: Client,
     options: Options,
     item_type: ItemType,
@@ -76,7 +76,7 @@ pub(crate) async fn browse_marketplace(
 ) -> Result<Browse, String> {
     async {
         let build = builds::selected(&client, options.build_choice(), &app_state.build).await?;
-        let game = game_dir(&options).await?;
+        let game = game_dir(&app_state, &options).await?;
         view::browse(&client, &game, &build, item_type, search_query(&query)).await
     }
     .await
@@ -84,7 +84,7 @@ pub(crate) async fn browse_marketplace(
 }
 
 #[tauri::command]
-pub(crate) async fn get_marketplace_item(
+pub async fn get_marketplace_item(
     client: Client,
     options: Options,
     item_id: u32,
@@ -92,7 +92,7 @@ pub(crate) async fn get_marketplace_item(
 ) -> Result<Detail, String> {
     async {
         let build = builds::selected(&client, options.build_choice(), &app_state.build).await?;
-        view::detail(&client, &game_dir(&options).await?, &build, item_id).await
+        view::detail(&client, &game_dir(&app_state, &options).await?, &build, item_id).await
     }
     .await
     .map_err(failed("load the item"))
@@ -101,7 +101,7 @@ pub(crate) async fn get_marketplace_item(
 /// Installs a theme or script at once, and an add-on in the revision that fits the selected build.
 /// While the game runs, all of them wait until it exits.
 #[tauri::command]
-pub(crate) async fn install_marketplace_item(
+pub async fn install_marketplace_item(
     client: Client,
     options: Options,
     item_id: u32,
@@ -126,15 +126,19 @@ pub(crate) async fn install_marketplace_item(
             Some(newest.first().context("Nothing is published yet")?.id)
         };
 
-        marketplace::add(&client, &game_dir(&options).await?, item, revision).await
+        marketplace::add(&client, &game_dir(&app_state, &options).await?, item, revision).await
     }
     .await
     .map_err(failed("install marketplace item"))
 }
 
 #[tauri::command]
-pub(crate) async fn remove_marketplace_item(options: Options, item_id: u32) -> Result<(), String> {
-    async { marketplace::remove(&game_dir(&options).await?, item_id).await }
+pub async fn remove_marketplace_item(
+    options: Options,
+    item_id: u32,
+    app_state: State<'_, AppState>,
+) -> Result<(), String> {
+    async { marketplace::remove(&game_dir(&app_state, &options).await?, item_id).await }
         .await
         .map_err(failed("remove marketplace item"))
 }

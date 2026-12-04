@@ -6,6 +6,7 @@
     export let instance = null;
     export let lbVersion;
     export let mcVersion;
+    export let canStart = true;
 
     const dispatch = createEventDispatcher();
     const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150;
@@ -32,7 +33,7 @@
 
 <fieldset>
     <legend>Instance</legend>
-    {#each [null, ...instances] as choice (choice ? choice.pid ?? `starting ${choice.id}` : 0)}
+    {#each canStart ? [null, ...instances] : instances as choice (choice ? choice.pid ?? `starting ${choice.id}` : 0)}
         {@const isBlocked = choice?.state === "blocked"}
         {@const isChosen = choice === instance}
         <div class="card" class:chosen={isChosen} class:blocked={isBlocked} class:own={choice?.id} use:reveal={isChosen}>

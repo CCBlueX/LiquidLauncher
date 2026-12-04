@@ -41,6 +41,17 @@ use liquidlauncher_minecraft::progress::{ProgressReceiver, ProgressUpdate};
 
 const OLDEST: [u32; 2] = [26, 3];
 
+/// Where a portable app keeps LiquidBounce for a Flatpak game, which sees its own data folder alone.
+pub fn sandbox_folder(pid: u32) -> Option<PathBuf> {
+    let info = std::fs::read_to_string(format!("/proc/{pid}/root/.flatpak-info")).ok()?;
+    flatpak_folder(&info)
+}
+
+fn flatpak_folder(info: &str) -> Option<PathBuf> {
+    let instance = info.lines().find_map(|line| line.strip_prefix("instance-path="))?;
+    Some(Path::new(instance).join("data").join("LiquidBounce"))
+}
+
 impl Instance {
     pub fn all(root: &Path, build: Option<&Build>) -> Vec<Instance> {
         Self::among(&Jvm::all(), root, build)
@@ -157,6 +168,8 @@ fn unsupported(version: &str, build: &Build) -> Option<String> {
 pub async fn load<D: DownloadPage + Clone + 'static>(
     pid: u32,
     data: &Path,
+    game: &GameDir,
+    is_portable: bool,
     manifest: &LaunchManifest,
     additional_mods: &[LoaderMod],
     client: &Client,
@@ -170,7 +183,12 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
 
     let build = &manifest.build;
     let agent = artifact(data, manifest, "modloader", launcher_data).await?;
-    let loader = ModLoader::new(pid, agent).with_injection();
+    let (receiver, on_progress) = ((*launcher_data.data).clone(), launcher_data.on_progress);
+    let loader = ModLoader::new(pid, agent)
+        .with_injection()
+        .with_progress(move |step| {
+            let _ = on_progress(&receiver, ProgressUpdate::set_label(step));
+        });
 
     launcher_data.progress_update(ProgressUpdate::set_label(
         "Asking the game for its version...",
@@ -195,6 +213,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
 
     prelauncher::setup_mods(
         data,
+        game,
         manifest,
         additional_mods,
         client,
@@ -203,9 +222,10 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
     )
     .await?;
 
-    let game_dir = GameDir::new(data);
-    let folder = game_dir.client();
+    let folder = game.client();
+    let modloader = data.join("modloader");
     fs::create_dir_all(&folder).await?;
+    fs::create_dir_all(&modloader).await?;
     let mut properties = vec![
         ("net.ccbluex.liquidbounce.api.url", client.url().to_owned()),
         (
@@ -217,13 +237,14 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
             client.session_token().to_owned(),
         ),
     ];
-    if loader.can_see(&folder) {
-        let folder = folder
-            .absolutize()?
-            .to_str()
-            .with_context(|| format!("{} is not UTF-8", folder.display()))?
-            .to_owned();
-        properties.push(("liquidbounce.folder", folder));
+    if loader.can_see(&folder) && loader.can_see(&modloader) {
+        properties.push(("liquidbounce.folder", absolute(&folder)?));
+        properties.push(("modloader.directory", absolute(&modloader)?));
+    } else if is_portable {
+        bail!(
+            "The game runs in a sandbox that cannot see {}",
+            folder.display()
+        );
     } else {
         launcher_data.log(
             "The game runs in a sandbox without the launcher's files: \
@@ -235,7 +256,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
         optional,
         required,
         addons,
-    } = grouped(jars_in(&game_dir.mods()).await?, &manifest.mods);
+    } = grouped(jars_in(&game.mods()).await?, &manifest.mods);
     let mut client_jars = Vec::new();
     if !has_runtime_mod(&required).await {
         client_jars.push(artifact(data, manifest, "modloader-liquidbounce", launcher_data).await?);
@@ -266,8 +287,8 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
     }
 
     launcher_data.progress_update(ProgressUpdate::set_label(format!(
-        "Loading {} into the game...",
-        build.commit_id
+        "Loading LiquidBounce {} into Minecraft {}...",
+        build.lb_version, instance.version
     )));
     client_jars.extend(required);
     let with_addons = client_jars.iter().chain(&addons).cloned().collect();
@@ -293,6 +314,14 @@ pub async fn unload(loader: &ModLoader) -> Result<Vec<String>, Error> {
     spawn_blocking(move || loader.unload("liquidbounce"))
         .await
         .map_err(io::Error::other)?
+}
+
+fn absolute(path: &Path) -> Result<String> {
+    Ok(path
+        .absolutize()?
+        .to_str()
+        .with_context(|| format!("{} is not UTF-8", path.display()))?
+        .to_owned())
 }
 
 async fn has_runtime_mod(jars: &[PathBuf]) -> bool {
@@ -395,6 +424,16 @@ mod tests {
             "jreVersion": 25,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn keeps_a_flatpak_games_files_in_its_data_folder() {
+        let info = "[Application]\nname=org.example.Game\n\n[Instance]\ninstance-id=1\ninstance-path=/home/steve/.var/app/org.example.Game\n";
+        assert_eq!(
+            flatpak_folder(info),
+            Some(PathBuf::from("/home/steve/.var/app/org.example.Game/data/LiquidBounce"))
+        );
+        assert_eq!(flatpak_folder("[Application]\nname=org.example.Game\n"), None);
     }
 
     #[test]

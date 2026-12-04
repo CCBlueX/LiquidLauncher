@@ -47,11 +47,11 @@ pub const ADDON_PREFIX: &str = "liquidbounce-addon-";
 pub async fn stage_addons(
     client: &Client,
     data: &Path,
+    game: &GameDir,
     build: &Build,
     progress: &impl ProgressReceiver,
 ) -> Result<()> {
-    let game = GameDir::new(data);
-    let addons: Vec<_> = subscriptions::read(&game)
+    let addons: Vec<_> = subscriptions::read(game)
         .await?
         .into_iter()
         .filter(|item| item.item_type == ItemType::Addon)

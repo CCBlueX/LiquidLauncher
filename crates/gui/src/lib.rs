@@ -16,10 +16,17 @@
  * You should have received a copy of the GNU General Public License
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
-use std::sync::LazyLock;
+use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
 
 use directories::ProjectDirs;
+use liquidbounce::builds::KeptBuild;
+use liquidbounce::game_dir::GameDir;
 
+use crate::options::Options;
+use crate::runner::RunnerInstances;
+
+pub mod commands;
 pub mod effects;
 pub mod options;
 pub mod runner;
@@ -28,3 +35,54 @@ pub mod webview;
 pub static LAUNCHER_DIRECTORY: LazyLock<ProjectDirs> = LazyLock::new(|| {
     ProjectDirs::from("net", "CCBlueX", "LiquidLauncher").expect("no application directory")
 });
+
+pub enum Folders {
+    Options,
+    Portable { data: PathBuf, game: GameDir },
+}
+
+pub struct AppState {
+    pub runner_instances: RunnerInstances,
+    /// The build that launches, as fetched last.
+    pub build: KeptBuild,
+    pub folders: Folders,
+}
+
+impl AppState {
+    pub fn new(folders: Folders) -> Self {
+        Self {
+            runner_instances: RunnerInstances::default(),
+            build: Mutex::new(None),
+            folders,
+        }
+    }
+
+    pub async fn folders(&self, options: &Options) -> Result<(PathBuf, GameDir), String> {
+        match &self.folders {
+            Folders::Options => {
+                let data = commands::data_directory(options).await?;
+                let game = GameDir::new(&data);
+                Ok((data, game))
+            }
+            Folders::Portable { data, game } => Ok((data.clone(), game.clone())),
+        }
+    }
+
+    pub fn is_portable(&self) -> bool {
+        matches!(self.folders, Folders::Portable { .. })
+    }
+
+    pub fn config_dir(&self) -> PathBuf {
+        match &self.folders {
+            Folders::Options => LAUNCHER_DIRECTORY.config_dir().to_path_buf(),
+            Folders::Portable { data, .. } => data.clone(),
+        }
+    }
+
+    pub fn webview_dir(&self) -> Option<PathBuf> {
+        match &self.folders {
+            Folders::Options => None,
+            Folders::Portable { data, .. } => Some(data.join("webview")),
+        }
+    }
+}

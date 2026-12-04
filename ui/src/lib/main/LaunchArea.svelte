@@ -9,6 +9,7 @@
     export let instances = [];
     export let instance = null;
     export let canLaunch = true;
+    export let canStart = true;
 
     $: isAttached = ["attaching", "attached", "detaching"].includes(instance?.state);
 
@@ -37,7 +38,7 @@
     </pre>
 
     <div class="instances">
-        <Instances {instances} {lbVersion} {mcVersion} bind:instance on:showVersionSelect />
+        <Instances {instances} {lbVersion} {mcVersion} {canStart} bind:instance on:showVersionSelect />
     </div>
 
     {#if instance?.id}
@@ -52,7 +53,7 @@
         </div>
     {:else}
         <ButtonLaunchArea
-                text={instance ? "Attach LiquidBounce" : "Launch LiquidBounce"}
+                text={instance || !canStart ? "Attach LiquidBounce" : "Launch LiquidBounce"}
                 active={false}
                 disabled={!canLaunch || !!instance?.unsupported}
                 on:click={() => dispatch("launch")}

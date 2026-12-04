@@ -10,14 +10,19 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-liquidbounce = { workspace = true, features = ["modrinth"] }
+liquidbounce = { workspace = true, features = ["attach", "marketplace", "modrinth"] }
 liquidlauncher-minecraft = { workspace = true, features = ["auth"] }
 anyhow.workspace = true
+backon.workspace = true
+modloader.workspace = true
+path-absolutize.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+reqwest.workspace = true
 tauri.workspace = true
+tauri-plugin-opener.workspace = true
 minecraft-auth.workspace = true
 directories = "^6.0.0"
 rand = "^0.10.2"
@@ -27,4 +32,4 @@ os_info.workspace = true
 
 # Wayland blur, until tauri-apps/window-vibrancy has it
 [target.'cfg(target_os = "linux")'.dependencies]
-window-vibrancy = { git = "https://github.com/1zun4/window-vibrancy", rev = "1c64824821ab2bea3b35bdff893ea382b672cf34" }
+window-vibrancy.workspace = true

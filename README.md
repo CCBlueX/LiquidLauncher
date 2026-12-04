@@ -27,6 +27,7 @@ Download the launcher for Windows, macOS or Linux from [liquidbounce.net](https:
   </tr>
   <tr>
     <td><img src="gh_assets/screenshot-5.png" alt="Client log"></td>
+    <td align="center"><img src="gh_assets/injector.png" alt="LiquidBounce Injector"></td>
   </tr>
 </table>
 

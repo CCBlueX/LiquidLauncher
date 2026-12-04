@@ -19,7 +19,7 @@
 
 use tracing::warn;
 
-use super::data_directory;
+use liquidlauncher_gui::commands::data_directory;
 use liquidlauncher_gui::options::Options;
 use liquidbounce::auth::shared;
 use liquidbounce::game_dir::GameDir;
@@ -29,12 +29,12 @@ use liquidlauncher_gui::LAUNCHER_DIRECTORY;
 pub(crate) async fn get_options() -> Result<Options, String> {
     let config_dir = LAUNCHER_DIRECTORY.config_dir();
     let mut options = Options::load(config_dir).await.unwrap_or_default();
-    let data = data_directory(&options).await?;
+    let game = GameDir::new(data_directory(&options).await?);
 
     if let Some(account) = options.premium_options.account.take() {
         let moved = async {
-            if shared::read(&data).await?.is_none() {
-                shared::write(&data, Some(&account)).await?;
+            if shared::read(&game).await?.is_none() {
+                shared::write(&game, Some(&account)).await?;
             }
             options.store(config_dir).await
         };

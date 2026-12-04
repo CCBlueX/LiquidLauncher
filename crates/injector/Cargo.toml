@@ -1,0 +1,32 @@
+[package]
+name = "liquidbounce-injector"
+description = "Loads LiquidBounce into a running Minecraft and keeps its files beside the executable"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "^2", features = [] }
+
+[dependencies]
+liquidbounce.workspace = true
+liquidlauncher-gui.workspace = true
+liquidlauncher-minecraft.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "^0.3", features = ["fmt", "env-filter"] }
+tauri.workspace = true
+tauri-plugin-process = "^2.3.1"
+tauri-plugin-dialog = "^2.7.2"
+tauri-plugin-opener.workspace = true
+tauri-plugin-clipboard-manager = "^2.3.2"
+tauri-plugin-wayland-nvidia-quirk = "^0.1"
+
+[features]
+default = [ "custom-protocol" ]
+custom-protocol = [ "tauri/custom-protocol" ]

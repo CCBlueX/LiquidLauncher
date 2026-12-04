@@ -29,7 +29,7 @@
 
 <style>
     .container {
-        width: 500px;
+        width: min(500px, calc(100% - 40px));
         position: fixed;
         top: 50%;
         left: 50%;

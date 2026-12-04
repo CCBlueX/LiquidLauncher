@@ -26,13 +26,21 @@ use crate::client_api_target::CLIENT_EDITION;
 
 /// The game directory of the edition: `<data>/instances/<edition>`. Every build of the edition runs
 /// in it, whatever branch it was built from.
+#[derive(Clone)]
 pub struct GameDir {
-    data: PathBuf,
+    path: PathBuf,
+    client: PathBuf,
 }
 
 impl GameDir {
-    pub fn new(data: impl Into<PathBuf>) -> Self {
-        Self { data: data.into() }
+    pub fn new(data: impl AsRef<Path>) -> Self {
+        let path = Self::root(data.as_ref()).join(CLIENT_EDITION);
+        let client = path.join("LiquidBounce");
+        Self { path, client }
+    }
+
+    pub fn at(path: PathBuf, client: PathBuf) -> Self {
+        Self { path, client }
     }
 
     /// Where the game directories of all editions are.
@@ -58,7 +66,7 @@ impl GameDir {
     }
 
     pub fn path(&self) -> PathBuf {
-        Self::root(&self.data).join(CLIENT_EDITION)
+        self.path.clone()
     }
 
     pub fn mods(&self) -> PathBuf {
@@ -67,7 +75,7 @@ impl GameDir {
 
     /// The LiquidBounce folder: configs, the client account, marketplace items.
     pub fn client(&self) -> PathBuf {
-        self.path().join("LiquidBounce")
+        self.client.clone()
     }
 
     pub fn subscriptions(&self) -> PathBuf {
