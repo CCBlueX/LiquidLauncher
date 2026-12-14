@@ -39,7 +39,9 @@ use tracing::warn;
 use crate::client_api::Client;
 use crate::game_dir::GameDir;
 pub use revisions::install_target;
-pub use staging::{stage_addons, ADDON_PREFIX};
+pub use staging::stage_addons;
+#[cfg(feature = "attach")]
+pub(crate) use staging::ADDON_PREFIX;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemType {
