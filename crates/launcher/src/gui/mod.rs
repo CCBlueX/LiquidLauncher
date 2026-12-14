@@ -17,29 +17,12 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::sync::Mutex;
-
 use commands::*;
+use liquidlauncher_gui::commands::marketplace::*;
+use liquidlauncher_gui::commands::*;
 use liquidlauncher_gui::effects::apply_effects;
+use liquidlauncher_gui::AppState;
 use tauri::Manager;
-
-use liquidbounce::builds::KeptBuild;
-use liquidlauncher_gui::runner::RunnerInstances;
-
-pub struct AppState {
-    pub runner_instances: RunnerInstances,
-    /// The build that launches, as fetched last.
-    pub build: KeptBuild,
-}
-
-impl AppState {
-    pub fn new() -> Self {
-        Self {
-            runner_instances: RunnerInstances::default(),
-            build: Mutex::new(None),
-        }
-    }
-}
 
 mod commands;
 

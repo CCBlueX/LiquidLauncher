@@ -19,7 +19,7 @@
 
 use serde_json::Value;
 
-use super::failed;
+use liquidlauncher_gui::commands::failed;
 use liquidlauncher_gui::translations::{self, Language};
 
 #[tauri::command]

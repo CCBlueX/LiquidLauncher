@@ -19,10 +19,10 @@
 
 use tracing::warn;
 
-use super::game_dir;
-use liquidlauncher_gui::options::Options;
 use liquidbounce::auth::shared;
 use liquidbounce::game_dir::GameDir;
+use liquidlauncher_gui::commands::game_dir;
+use liquidlauncher_gui::options::Options;
 use liquidlauncher_gui::LAUNCHER_DIRECTORY;
 
 #[tauri::command]
