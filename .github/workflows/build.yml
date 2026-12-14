@@ -3,7 +3,6 @@ on:
   push:
     branches:
       - main
-  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,6 +10,7 @@ concurrency:
 
 jobs:
   build-tauri:
+    timeout-minutes: 45
     permissions:
       contents: write
     strategy:
@@ -20,7 +20,7 @@ jobs:
           - platform: macos-latest
             args: >-
               --target aarch64-apple-darwin
-          - platform: macos-latest
+          - platform: macos-15-intel
             args: >-
               --target x86_64-apple-darwin
           - platform: ubuntu-22.04
@@ -57,7 +57,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: >-
-            ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+            ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || matrix.platform == 'macos-15-intel' && 'x86_64-apple-darwin' || '' }}
 
       - name: install dependencies (ubuntu only)
         if: startsWith(matrix.platform, 'ubuntu')
@@ -85,7 +85,6 @@ jobs:
           bun run build
 
       - name: Build and release
-        if: github.event_name == 'push'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -113,22 +112,3 @@ jobs:
             ${{ startsWith(github.event.head_commit.message, 'release: ') }}
           prerelease: >-
             ${{ !startsWith(github.event.head_commit.message, 'release: ') }}
-
-      - name: Build
-        id: build
-        if: github.event_name == 'pull_request'
-        uses: tauri-apps/tauri-action@v0
-        env:
-          TRANSLATIONS_CHANNEL: next
-        with:
-          projectPath: crates/launcher
-          tauriScript: bun run --cwd ../../ui launcher
-          args: >-
-            ${{ matrix.args }} --config {"bundle":{"createUpdaterArtifacts":false}}
-
-      - name: Upload artifacts
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.platform }}-${{ strategy.job-index }}
-          path: ${{ join(fromJSON(steps.build.outputs.artifactPaths), fromJSON('"\n"')) }}
