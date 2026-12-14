@@ -23,8 +23,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use oauth2::{AccessToken, RefreshToken};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
-use tokio::fs;
+use serde_json::{json, to_vec, Map, Value};
+use tempfile::NamedTempFile;
+use tokio::fs::{self, File};
+use tokio::io::AsyncWriteExt;
 
 use super::ClientAccount;
 use crate::game_dir::GameDir;
@@ -86,13 +88,18 @@ pub async fn write(data: &Path, account: Option<&ClientAccount>) -> Result<()> {
         }
     }
 
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).await?;
-    }
+    write_root(&path, &root).await
+}
 
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, serde_json::to_vec(&root)?).await?;
-    fs::rename(&temporary, &path).await?;
+async fn write_root(path: &Path, root: &Value) -> Result<()> {
+    let parent = path.parent().context("The file has no parent directory")?;
+    fs::create_dir_all(parent).await?;
+    let (file, temporary) = NamedTempFile::new_in(parent)?.into_parts();
+    let mut file = File::from_std(file);
+    file.write_all(&to_vec(root)?).await?;
+    file.flush().await?;
+    drop(file);
+    temporary.persist(path)?;
     Ok(())
 }
 
@@ -147,6 +154,20 @@ fn is_account(entry: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
+    use tokio::try_join;
+
+    #[tokio::test]
+    async fn concurrent_writes_use_separate_files() -> Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("account.json");
+        let first = json!({"value": [1]});
+        let second = json!({"value": [2]});
+        try_join!(write_root(&path, &first), write_root(&path, &second))?;
+        let stored = read_root(&path).await?.unwrap();
+        assert!(stored == first || stored == second);
+        Ok(())
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
