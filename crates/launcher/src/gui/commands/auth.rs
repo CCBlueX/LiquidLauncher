@@ -27,8 +27,7 @@ use tracing::{debug, error, info};
 
 #[tauri::command]
 pub(crate) async fn login_offline(username: &str) -> Result<MinecraftAccount, String> {
-    let account = MinecraftAccount::auth_offline(username.to_string()).await;
-    Ok(account)
+    Ok(MinecraftAccount::auth_offline(username.to_string()))
 }
 
 #[tauri::command]
