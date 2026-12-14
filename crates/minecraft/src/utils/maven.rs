@@ -20,7 +20,7 @@
 use crate::error::LauncherError;
 use anyhow::Result;
 
-pub fn get_maven_artifact_path(artifact_id: &String) -> Result<String> {
+pub fn get_maven_artifact_path(artifact_id: &str) -> Result<String> {
     let split = artifact_id.split(':').collect::<Vec<_>>();
 
     if split.len() != 3 {

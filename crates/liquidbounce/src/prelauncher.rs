@@ -37,7 +37,8 @@ use liquidlauncher_minecraft::progress::{
     get_max, get_progress, Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use liquidlauncher_minecraft::version::{VersionManifest, VersionProfile};
-use liquidlauncher_minecraft::utils::{download_file, download_request, get_maven_artifact_path, zip_entry};
+use liquidlauncher_minecraft::utils::{download_request, zip_entry};
+pub use crate::repository::{repository_jar, repository_url};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 use backon::{ExponentialBuilder, Retryable};
@@ -78,18 +79,7 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     let build = &launch_manifest.build;
     let subsystem = &launch_manifest.subsystem;
 
-    // Copy retrieve and copy mods from manifest
-    clear_mods(data_directory).await?;
-    retrieve_and_copy_mods(
-        data_directory,
-        &launch_manifest,
-        &launch_manifest.mods,
-        client,
-        client_account,
-        &launcher_data,
-    )
-    .await?;
-    retrieve_and_copy_mods(
+    setup_mods(
         data_directory,
         &launch_manifest,
         &additional_mods,
@@ -98,15 +88,6 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
         &launcher_data,
     )
     .await?;
-
-    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
-    // A failure here must not stop the game from starting.
-    #[cfg(feature = "marketplace")]
-    if let Err(error) =
-        marketplace::stage_addons(client, data_directory, build, &launcher_data).await
-    {
-        warn!("Failed to stage marketplace add-ons: {:?}", error);
-    }
 
     launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionProfile));
     let manifest_url = match subsystem {
@@ -190,6 +171,46 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     Ok(())
 }
 
+pub async fn setup_mods<D: DownloadPage>(
+    data: &Path,
+    manifest: &LaunchManifest,
+    additional_mods: &[LoaderMod],
+    client: &Client,
+    client_account: &Option<ClientAccount>,
+    launcher_data: &LauncherData<D>,
+) -> Result<()> {
+    // Copy retrieve and copy mods from manifest
+    clear_mods(data).await?;
+    retrieve_and_copy_mods(
+        data,
+        manifest,
+        &manifest.mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
+    retrieve_and_copy_mods(
+        data,
+        manifest,
+        additional_mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
+
+    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
+    // A failure here must not stop the game from starting.
+    #[cfg(feature = "marketplace")]
+    if let Err(error) =
+        marketplace::stage_addons(client, data, &manifest.build, launcher_data).await
+    {
+        warn!("Failed to stage marketplace add-ons: {:?}", error);
+    }
+    Ok(())
+}
+
 pub async fn clear_mods(data: &Path) -> Result<()> {
     let mods_path = GameDir::new(data).mods();
 
@@ -215,7 +236,7 @@ pub fn custom_mods_directory(data: &Path, branch: &str, mc_version: &str) -> Pat
 pub async fn retrieve_and_copy_mods<D: DownloadPage>(
     data: &Path,
     manifest: &LaunchManifest,
-    mods: &Vec<LoaderMod>,
+    mods: &[LoaderMod],
     client: &Client,
     client_account: &Option<ClientAccount>,
     launcher_data: &LauncherData<D>,
@@ -275,7 +296,22 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
             name: current_mod.name.clone(),
         }));
 
-        let current_mod_path = mod_cache_path.join(current_mod.source.get_path()?);
+        let current_mod_path = match &current_mod.source {
+            ModSource::Repository {
+                repository,
+                artifact,
+            } => {
+                repository_jar(data, manifest, repository, artifact, launcher_data, |a, b| {
+                    launcher_data.progress_update(ProgressUpdate::set_for_step(
+                        ProgressUpdateSteps::DownloadLiquidBounceMods,
+                        get_progress(mod_idx, a, b),
+                        max,
+                    ))
+                })
+                .await?
+            }
+            source => mod_cache_path.join(source.get_path()?),
+        };
 
         // Do we need to download the mod?
         if !current_mod_path.exists() {
@@ -335,33 +371,6 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                     } else {
                         retrieved_bytes
                     }
-                }
-                ModSource::Repository {
-                    repository,
-                    artifact,
-                } => {
-                    launcher_data.log(&format!("Downloading mod {} from {}", artifact, repository));
-                    let repository_url =
-                        manifest.repositories.get(repository).ok_or_else(|| {
-                            LauncherError::InvalidVersionProfile(format!(
-                                "There is no repository specified with the name {}",
-                                repository
-                            ))
-                        })?;
-
-                    let retrieved_bytes = download_file(
-                        &format!("{}{}", repository_url, get_maven_artifact_path(artifact)?),
-                        |a, b| {
-                            launcher_data.progress_update(ProgressUpdate::set_for_step(
-                                ProgressUpdateSteps::DownloadLiquidBounceMods,
-                                get_progress(mod_idx, a, b),
-                                max,
-                            ));
-                        },
-                    )
-                    .await?;
-
-                    retrieved_bytes
                 }
                 _ => bail!("unsupported mod source: {:?}", current_mod.source),
             };
