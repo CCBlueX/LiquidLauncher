@@ -186,14 +186,11 @@
             launching = true;
             progressState = { max: 0, value: 0, label: { key: target ? "attachingClient" : "startingClient" }, speed: 0 };
 
-            let id;
-            if (target) {
-                id = await attachClient(target.pid);
-            } else {
+            if (!target) {
                 await authenticate();
                 await checkMemory();
-                id = await launchClient();
             }
+            const id = await launchClient(target);
             await refreshInstances();
             instance = instances.find(listed => listed.id === id) ?? instance;
         } catch (error) {
@@ -260,17 +257,13 @@
         };
     }
 
-    async function launchClient() {
+    async function launchClient(target) {
         await options.store();
+        if (target) return invoke("load_client", {...clientArguments(), pid: target.pid});
         return invoke("run_client", {
             ...clientArguments(),
             language: ($languages.find(language => language.code === $locale) ?? english).minecraft
         });
-    }
-
-    async function attachClient(pid) {
-        await options.store();
-        return invoke("load_client", {...clientArguments(), pid});
     }
 
     async function terminateClient() {

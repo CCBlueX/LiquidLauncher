@@ -33,7 +33,7 @@ use serde_json::json;
 use tauri::Window;
 use tokio::fs;
 use tokio::runtime::Builder;
-use tokio::select;
+use tokio::{pin, select};
 use tokio::sync::oneshot;
 use tokio::task::spawn_blocking;
 use tracing::{error, info, warn};
@@ -248,6 +248,19 @@ pub(crate) async fn delete_custom_mod(
     Ok(())
 }
 
+fn launcher_data(runner: &Runner, terminator: oneshot::Receiver<()>) -> LauncherData<Runner> {
+    LauncherData {
+        on_stdout: handle_stdout,
+        on_stderr: handle_stderr,
+        on_progress: handle_progress,
+        on_log: handle_log,
+        on_start: |_, _| {},
+        hide_window: |_| {},
+        data: Box::new(runner.clone()),
+        terminator,
+    }
+}
+
 fn handle_stdout(runner: &Runner, data: &[u8]) -> anyhow::Result<()> {
     let line = String::from_utf8_lossy(data);
     let line = line.trim_end_matches(['\r', '\n']);
@@ -322,6 +335,8 @@ fn add_runner(
         window: Arc::new(Mutex::new(window)),
         instances: instances.clone(),
     };
+    drop(runners);
+    marketplace::game_started();
     Ok((runner, terminated))
 }
 
@@ -378,7 +393,7 @@ pub(crate) async fn run_client(
             ..Default::default()
         },
     )?;
-    marketplace::game_started();
+
 
     let client_account = skip_account(&client, &options.premium_options, &data, &runner).await;
 
@@ -410,11 +425,7 @@ pub(crate) async fn run_client(
             .block_on(async {
                 let keep_launcher_open = parameters.keep_launcher_open;
 
-                let launcher_data = LauncherData {
-                    on_stdout: handle_stdout,
-                    on_stderr: handle_stderr,
-                    on_progress: handle_progress,
-                    on_log: handle_log,
+                let launcher_data: LauncherData<Runner> = LauncherData {
                     on_start: |runner, pid| {
                         runner.update(|instance| {
                             instance.pid = Some(pid);
@@ -422,8 +433,7 @@ pub(crate) async fn run_client(
                         })
                     },
                     hide_window: |runner| runner.window.lock().unwrap().hide().unwrap(),
-                    data: Box::new(runner.clone()),
-                    terminator: terminator_rx,
+                    ..launcher_data(&runner, terminator_rx)
                 };
 
                 let launched = prelauncher::launch(
@@ -525,7 +535,7 @@ pub(crate) async fn load_client(
     instance.state = InstanceState::Attaching;
 
     let (runner, release_rx) = add_runner(&app_state.runner_instances, window, instance)?;
-    marketplace::game_started();
+
 
     let client_account = skip_account(&client, &options.premium_options, &data, &runner).await;
 
@@ -535,16 +545,7 @@ pub(crate) async fn load_client(
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
 
         runtime.block_on(async {
-            let launcher_data = LauncherData {
-                on_stdout: handle_stdout,
-                on_stderr: handle_stderr,
-                on_progress: handle_progress,
-                on_log: handle_log,
-                on_start: |_, _| {},
-                hide_window: |_| {},
-                data: Box::new(runner.clone()),
-                terminator: release_rx,
-            };
+            let launcher_data = launcher_data(&runner, release_rx);
 
             let loaded = attach::load(
                 pid,
@@ -573,7 +574,7 @@ pub(crate) async fn load_client(
                     runner.update(|instance| instance.state = InstanceState::Attached);
 
                     let exit = spawn_blocking(move || wait_for_exit(pid));
-                    tokio::pin!(exit);
+                    pin!(exit);
                     let mut terminator = launcher_data.terminator;
                     loop {
                         select! {
