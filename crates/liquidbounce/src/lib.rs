@@ -29,4 +29,5 @@ pub mod marketplace;
 #[cfg(feature = "modrinth")]
 pub mod modrinth;
 pub mod prelauncher;
+mod repository;
 pub mod utils;

@@ -64,6 +64,7 @@ mod tests {
     #[test]
     fn takes_the_newest_release_of_the_same_major_and_minor() {
         let versions: Vec<String> = [
+            "invalid",
             "0.1.9",
             "0.2.0",
             "0.2.10",

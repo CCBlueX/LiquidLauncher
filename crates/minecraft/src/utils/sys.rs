@@ -29,18 +29,20 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-/// Get the total memory of the system in
-pub fn sys_memory() -> u64 {
+/// Get the total memory of the system in bytes
+pub fn sys_memory() -> Result<u64> {
     let sys = System::new_with_specifics(
         RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
-    );
+    )?;
 
-    sys.total_memory()
+    Ok(sys.total_memory())
 }
 
 pub fn wait_for_exit(pid: u32) {
     let pid = Pid::from_u32(pid);
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        return;
+    };
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,

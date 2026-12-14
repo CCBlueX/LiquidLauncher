@@ -8,7 +8,7 @@ use crate::java::{
     find_any_java, find_java, install_java, remove_old_java, DistributionSelection,
     JavaDistribution, JavaPackage, JavaRuntime,
 };
-use crate::progress::{
+use crate::progress::{Label, 
     get_max, get_progress, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use crate::utils::{ARCHITECTURE, OS};
@@ -73,7 +73,7 @@ async fn managed_jre(
             .collect(),
     };
 
-    launcher_data.progress_update(ProgressUpdate::set_label("Checking for JRE..."));
+    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::CheckingJre));
 
     for vendor in &vendors {
         if let Some(runtime) = find_java(runtimes_folder, vendor, major).await {
@@ -103,7 +103,7 @@ async fn managed_jre(
         })?;
 
     launcher_data.log("Downloading JRE...");
-    launcher_data.progress_update(ProgressUpdate::set_label("Download JRE..."));
+    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::DownloadingJre));
 
     install_java(runtimes_folder, package, |downloaded, total| {
         launcher_data.progress_update(ProgressUpdate::set_for_step(

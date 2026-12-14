@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use async_zip::tokio::read::fs::ZipFileReader;
 use futures::future::join_all;
 use reqwest::{IntoUrl, Url};
 use serde::de::DeserializeOwned;
@@ -34,8 +33,7 @@ use tokio::{fs, task::spawn_blocking};
 use tracing::warn;
 
 use crate::client_api::{LoaderMod, ModSource};
-use crate::utils::count;
-use liquidlauncher_minecraft::utils::sha1sum;
+use liquidlauncher_minecraft::utils::{sha1sum, zip_entry};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 const API: &str = "https://api.modrinth.com/v2";
@@ -204,8 +202,8 @@ pub struct SearchHit {
     project_id: String,
     title: String,
     description: String,
-    /// `by CCBlueX · 1,234 downloads`
-    line: String,
+    author: String,
+    downloads: u64,
     installed: bool,
 }
 
@@ -214,8 +212,8 @@ pub struct SearchHit {
 pub struct Search {
     /// The game searched for, `Fabric 26.3`.
     target: String,
-    /// Shown when nothing matches the query.
-    empty: Option<String>,
+    /// The query searched for, to say when nothing matches it.
+    query: Option<String>,
     hits: Vec<SearchHit>,
 }
 
@@ -223,7 +221,7 @@ impl Search {
     pub fn new(hits: Vec<SearchHit>, query: Option<&str>, minecraft: &str, loader: &str) -> Self {
         Self {
             target: format!("{} {minecraft}", loader_name(loader)),
-            empty: query.map(|query| format!("No mods match “{query}”.")),
+            query: query.map(str::to_owned),
             hits,
         }
     }
@@ -236,11 +234,8 @@ pub fn tell(hits: Vec<Hit>, held: &Held) -> Vec<SearchHit> {
         .filter(|hit| !comes_with_game(hit, held))
         .map(|hit| SearchHit {
             installed: held.installed.contains(&hit.project_id),
-            line: format!(
-                "by {} · {}",
-                hit.author,
-                count(hit.downloads, "download", "downloads")
-            ),
+            author: hit.author,
+            downloads: hit.downloads,
             project_id: hit.project_id,
             title: hit.title,
             description: hit.description,
@@ -398,21 +393,9 @@ struct FabricMod {
 
 /// What a jar's `fabric.mod.json` says about it, if it has one.
 async fn fabric_mod(jar: PathBuf) -> Option<FabricMod> {
-    let zip = ZipFileReader::new(jar).await.ok()?;
-    let index = zip.file().entries().iter().position(|entry| {
-        entry
-            .filename()
-            .as_str()
-            .is_ok_and(|name| name == "fabric.mod.json")
-    })?;
-    let mut json = String::new();
-    zip.reader_with_entry(index)
-        .await
-        .ok()?
-        .read_to_string_checked(&mut json)
-        .await
-        .ok()?;
-    serde_json::from_str(&json).ok()
+    let file = fs::File::open(jar).await.ok()?;
+    let json = zip_entry(file, |name| name == "fabric.mod.json").await.ok()??;
+    serde_json::from_slice(&json).ok()
 }
 
 /// The jars in `dir`, by name.

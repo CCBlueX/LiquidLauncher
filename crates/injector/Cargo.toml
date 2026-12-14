@@ -30,3 +30,6 @@ tauri-plugin-wayland-nvidia-quirk = "^0.1"
 [features]
 default = [ "custom-protocol" ]
 custom-protocol = [ "tauri/custom-protocol" ]
+
+[dev-dependencies]
+tempfile.workspace = true

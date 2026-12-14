@@ -18,6 +18,7 @@
  */
 use crate::LAUNCHER_VERSION;
 use liquidlauncher_minecraft::utils;
+use sys_locale::get_locale;
 use tracing::{debug, debug_span, info};
 
 #[tauri::command]
@@ -43,6 +44,13 @@ pub(crate) async fn check_system() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn sys_memory() -> u64 {
-    utils::sys_memory() / (1024 * 1024)
+pub(crate) fn sys_memory() -> Result<u64, String> {
+    let bytes = utils::sys_memory().map_err(|e| format!("{}", e))?;
+    Ok(bytes / (1024 * 1024))
+}
+
+/// The OS language as a BCP 47 tag; the webviews do not report it reliably.
+#[tauri::command]
+pub(crate) fn sys_locale() -> Option<String> {
+    get_locale()
 }

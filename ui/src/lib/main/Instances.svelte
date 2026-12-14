@@ -1,6 +1,7 @@
 <script>
     import { createEventDispatcher } from "svelte";
     import { slide } from "svelte/transition";
+    import { _ } from "svelte-i18n";
 
     export let instances = [];
     export let instance = null;
@@ -10,15 +11,6 @@
 
     const dispatch = createEventDispatcher();
     const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150;
-    const states = {
-        running: "Running",
-        blocked: "Blocked",
-        starting: "Starting",
-        started: "Launched",
-        attaching: "Attaching",
-        attached: "Attached",
-        detaching: "Detaching"
-    };
 
     function reveal(card, isChosen) {
         const update = isChosen => {
@@ -32,22 +24,22 @@
 </script>
 
 <fieldset>
-    <legend>Instance</legend>
+    <legend>{$_("launch.instance")}</legend>
     {#each canStart ? [null, ...instances] : instances as choice (choice ? choice.pid ?? `starting ${choice.id}` : 0)}
         {@const isBlocked = choice?.state === "blocked"}
         {@const isChosen = choice === instance}
         <div class="card" class:chosen={isChosen} class:blocked={isBlocked} class:own={choice?.id} use:reveal={isChosen}>
-            <label title={isBlocked ? "This JVM was started with attaching disabled" : choice?.directory}>
+            <label title={isBlocked ? $_("launch.blocked") : choice?.directory}>
                 <input type="radio" name="instance" disabled={isBlocked} checked={isChosen} on:change={() => instance = choice}>
                 {#if choice}
                     <span class="title">{choice.version ? `Minecraft ${choice.version}` : "Minecraft"}</span>
-                    <span class="state">{states[choice.state]}</span>
+                    <span class="state">{$_(`launch.state.${choice.state}`)}</span>
                     <span class="identity">{[choice.profile, choice.username].filter(Boolean).join(" · ")}</span>
                     {#if choice.pid}
                         <span class="pid">PID {choice.pid}</span>
                     {/if}
                 {:else}
-                    <span class="title">New instance</span>
+                    <span class="title">{$_("launch.newInstance")}</span>
                 {/if}
             </label>
             {#if isChosen && !choice}

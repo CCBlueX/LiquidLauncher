@@ -67,6 +67,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn artifact_coordinates_use_the_repository_layout() -> Result<()> {
+        assert_eq!(
+            get_maven_artifact_path("net.example:sample:1.0")?,
+            "net/example/sample/1.0/sample-1.0.jar"
+        );
+        assert!(get_maven_artifact_path("net.example:sample").is_err());
+        assert!(get_maven_artifact_path("net.example:sample:1.0:extra").is_err());
+        Ok(())
+    }
+
+    #[test]
     fn lists_the_versions_of_an_artifact() -> Result<()> {
         let versions = maven_versions(
             r#"<?xml version="1.0" encoding="UTF-8"?>

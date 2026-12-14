@@ -8,7 +8,7 @@ use backon::ExponentialBuilder;
 use backon::Retryable;
 
 use crate::error::LauncherError;
-use crate::progress::{ProgressReceiver, ProgressUpdate, ProgressUpdateSteps};
+use crate::progress::{Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps};
 use crate::rule_interpreter;
 use crate::utils::{zip_extract, OS};
 use crate::version::{LibraryDownloadInfo, VersionProfile};
@@ -31,7 +31,7 @@ pub async fn setup_libraries<D: Send + Sync>(
         .collect::<Vec<_>>();
     let libraries_max = libraries_to_download.len() as u64;
 
-    launcher_data.progress_update(ProgressUpdate::set_label("Checking libraries..."));
+    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::CheckingLibraries));
     launcher_data.progress_update(ProgressUpdate::set_for_step(
         ProgressUpdateSteps::DownloadLibraries,
         0,
@@ -76,9 +76,7 @@ pub async fn setup_libraries<D: Send + Sync>(
                                         )
                                     })?;
 
-                                launcher_data.progress_update(ProgressUpdate::set_label(
-                                    "Extracting natives...",
-                                ));
+                                launcher_data.progress_update(ProgressUpdate::SetLabel(Label::ExtractingNatives));
                                 let file = OpenOptions::new()
                                     .read(true)
                                     .open(path)

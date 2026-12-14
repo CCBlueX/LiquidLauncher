@@ -39,7 +39,9 @@ use tracing::warn;
 use crate::client_api::Client;
 use crate::game_dir::GameDir;
 pub use revisions::install_target;
-pub use staging::{stage_addons, ADDON_PREFIX};
+pub use staging::stage_addons;
+#[cfg(feature = "attach")]
+pub(crate) use staging::ADDON_PREFIX;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemType {
@@ -53,30 +55,6 @@ pub enum ItemType {
     Script,
     #[serde(other)]
     Other,
-}
-
-impl ItemType {
-    /// `Add-on`, as a row names an item's type.
-    pub fn name(self) -> &'static str {
-        match self {
-            ItemType::Config => "Config",
-            ItemType::Theme => "Theme",
-            ItemType::Addon => "Add-on",
-            ItemType::Script => "Script",
-            ItemType::Other => "Item",
-        }
-    }
-
-    /// `Add-ons`, as a list is titled.
-    pub fn title(self) -> &'static str {
-        match self {
-            ItemType::Config => "Configs",
-            ItemType::Theme => "Themes",
-            ItemType::Addon => "Add-ons",
-            ItemType::Script => "Scripts",
-            ItemType::Other => "Items",
-        }
-    }
 }
 
 /// A subscription as read for display and staging. Nothing writes this back: edits change the raw

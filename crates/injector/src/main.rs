@@ -23,6 +23,7 @@
 
 use std::env::{current_exe, set_var};
 use std::fs::create_dir_all;
+use std::path::Path;
 use std::io::{self, ErrorKind};
 
 use anyhow::{Context, Result};
@@ -53,7 +54,10 @@ async fn store_options(options: Options, app_state: State<'_, AppState>) -> Resu
 
 #[tauri::command]
 async fn clear_data(app_state: State<'_, AppState>) -> Result<(), String> {
-    let data = app_state.config_dir();
+    clear_downloads(&app_state.config_dir()).await
+}
+
+async fn clear_downloads(data: &Path) -> Result<(), String> {
     for folder in ["mod_cache", "modloader", "mods", "tmp"] {
         match remove_dir_all(data.join(folder)).await {
             Err(error) if error.kind() != ErrorKind::NotFound => {
@@ -132,4 +136,24 @@ fn main() -> Result<()> {
         ])
         .run(generate_context!())
         .context("Failed to run the window")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clear_downloads;
+    use std::fs::{create_dir_all, write};
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn clearing_downloads_preserves_client_and_options() {
+        let root = tempdir().unwrap();
+        let data = root.path().join("injector");
+        create_dir_all(data.join("mods")).unwrap();
+        create_dir_all(root.path().join("mods")).unwrap();
+        write(data.join("options.json"), "{}").unwrap();
+        clear_downloads(&data).await.unwrap();
+        assert!(!data.join("mods").exists());
+        assert!(root.path().join("mods").exists());
+        assert!(data.join("options.json").exists());
+    }
 }

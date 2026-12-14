@@ -21,7 +21,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use async_zip::base::read::mem::ZipFileReader;
+use std::io::Cursor;
 use tokio::fs;
 use tracing::*;
 
@@ -34,10 +34,11 @@ use crate::game_dir::GameDir;
 use liquidlauncher_minecraft::launcher;
 use liquidlauncher_minecraft::launcher::{JavaRequirement, LauncherData, StartParameter};
 use liquidlauncher_minecraft::progress::{
-    get_max, get_progress, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
+    get_max, get_progress, Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use liquidlauncher_minecraft::version::{VersionManifest, VersionProfile};
-use liquidlauncher_minecraft::utils::{download_file, download_request, get_maven_artifact_path};
+use liquidlauncher_minecraft::utils::{download_request, zip_entry};
+pub use crate::repository::{repository_jar, repository_url};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 use backon::{ExponentialBuilder, Retryable};
@@ -63,7 +64,7 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
 
     launcher_data.progress_update(ProgressUpdate::set_max());
     launcher_data.progress_update(ProgressUpdate::SetProgress(0));
-    launcher_data.progress_update(ProgressUpdate::set_label("Loading version manifest..."));
+    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionManifest));
 
     let mc_version_manifest = VersionManifest::fetch
         .retry(ExponentialBuilder::default())
@@ -78,9 +79,10 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     let build = &launch_manifest.build;
     let subsystem = &launch_manifest.subsystem;
 
+    let game = GameDir::new(data_directory);
     setup_mods(
         data_directory,
-        &GameDir::new(data_directory),
+        &game,
         &launch_manifest,
         &additional_mods,
         client,
@@ -89,7 +91,7 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     )
     .await?;
 
-    launcher_data.progress_update(ProgressUpdate::set_label("Loading version profile..."));
+    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionProfile));
     let manifest_url = match subsystem {
         LoaderSubsystem::Fabric { manifest, .. } => manifest
             .replace("{MINECRAFT_VERSION}", &build.mc_version)
@@ -144,10 +146,9 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     }
     version.apply_library_patches(&launch_manifest.library_patches);
 
-    launcher_data.progress_update(ProgressUpdate::set_label(format!(
-        "Launching {}...",
-        launch_manifest.build.commit_id
-    )));
+    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LaunchingBuild {
+        commit: launch_manifest.build.commit_id.clone(),
+    }));
     launching_parameter.jvm_args.splice(
         0..0,
         [
@@ -158,7 +159,7 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     );
     launcher::launch(
         data_directory,
-        &GameDir::new(data_directory).path(),
+        &game.path(),
         JavaRequirement {
             major: launch_manifest.build.jre_version,
             preferred: launch_manifest.build.jre_distribution.as_ref(),
@@ -291,17 +292,15 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
             fs::copy(path, mods_path.join(file_name))
                 .await
                 .with_context(|| format!("Failed to copy custom mod {}", current_mod.name))?;
-            launcher_data.progress_update(ProgressUpdate::set_label(format!(
-                "Copied custom mod {}",
-                current_mod.name
-            )));
+            launcher_data.progress_update(ProgressUpdate::SetLabel(Label::CopiedCustomMod {
+                name: current_mod.name.clone(),
+            }));
             continue;
         }
 
-        launcher_data.progress_update(ProgressUpdate::set_label(format!(
-            "Downloading recommended mod {}",
-            current_mod.name
-        )));
+        launcher_data.progress_update(ProgressUpdate::SetLabel(Label::DownloadingRecommendedMod {
+            name: current_mod.name.clone(),
+        }));
 
         let current_mod_path = match &current_mod.source {
             ModSource::Repository {
@@ -335,10 +334,9 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                         "Opening download page for mod {} on {}",
                         current_mod.name, url
                     ));
-                    launcher_data.progress_update(ProgressUpdate::set_label(format!(
-                        "Opening download page for mod {}",
-                        current_mod.name
-                    )));
+                    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::OpeningModDownloadPage {
+                        name: current_mod.name.clone(),
+                    }));
 
                     let (url, account) = match client_account {
                         Some(account) => (format!("{}/files/skips/{skip_id}", client.url()), Some(account)),
@@ -347,10 +345,9 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                             (format!("{}/files/{pid}", client.url()), None)
                         }
                     };
-                    launcher_data.progress_update(ProgressUpdate::set_label(format!(
-                        "Downloading mod {}",
-                        current_mod.name
-                    )));
+                    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::DownloadingMod {
+                        name: current_mod.name.clone(),
+                    }));
                     
                     let retrieved_bytes = download_request(|| {
                         let request = HTTP_CLIENT.get(&url);
@@ -369,34 +366,14 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
 
                     // Extract bytes
                     if *extract {
-                        let reader = ZipFileReader::new(retrieved_bytes).await?;
-
-                        // Find .JAR file in archive and get index of it
-                        let index_of_file_to_extract = reader
-                            .file()
-                            .entries()
-                            .iter()
-                            .position(|x| {
-                                x.filename()
-                                    .as_str()
-                                    .is_ok_and(|name| name.ends_with(".jar"))
-                            })
+                        // Find .JAR file in archive
+                        zip_entry(Cursor::new(retrieved_bytes), |name| name.ends_with(".jar"))
+                            .await?
                             .ok_or_else(|| {
                                 LauncherError::InvalidVersionProfile(
                                     "There is no JAR in the downloaded archive".to_string(),
                                 )
-                            })?;
-                        let entry = &reader.file().entries()[index_of_file_to_extract];
-
-                        // Read file to extract
-                        let mut output = Vec::with_capacity(entry.uncompressed_size() as usize);
-                        reader
-                            .reader_with_entry(index_of_file_to_extract)
-                            .await?
-                            .read_to_end_checked(&mut output)
-                            .await?;
-
-                        output
+                            })?
                     } else {
                         retrieved_bytes
                     }
@@ -419,39 +396,4 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
     }
 
     Ok(())
-}
-
-pub async fn repository_jar(
-    data: &Path,
-    manifest: &LaunchManifest,
-    repository: &str,
-    artifact: &str,
-    progress: &impl ProgressReceiver,
-    on_progress: impl Fn(u64, u64),
-) -> Result<PathBuf> {
-    let maven_path = get_maven_artifact_path(artifact)?;
-    let path = data.join("mod_cache").join(&maven_path);
-    if path.exists() {
-        return Ok(path);
-    }
-
-    progress.log(&format!("Downloading {} from {}", artifact, repository));
-    let url = format!("{}{}", repository_url(manifest, repository)?, maven_path);
-    let contents = download_file(&url, on_progress).await?;
-
-    fs::create_dir_all(path.parent().context("a Maven path has a parent")?).await?;
-    fs::write(&path, contents)
-        .await
-        .with_context(|| format!("Failed to write {}", artifact))?;
-    Ok(path)
-}
-
-pub fn repository_url<'a>(manifest: &'a LaunchManifest, repository: &str) -> Result<&'a str> {
-    let url = manifest.repositories.get(repository).ok_or_else(|| {
-        LauncherError::InvalidVersionProfile(format!(
-            "There is no repository specified with the name {}",
-            repository
-        ))
-    })?;
-    Ok(url)
 }

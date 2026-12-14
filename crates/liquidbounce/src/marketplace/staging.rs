@@ -32,13 +32,13 @@ use super::install::{self, addon_jar, installed_revision, rename};
 use super::revisions::{display_version, pick, revisions, supports_addons};
 use super::{subscriptions, GameDir, ItemType, SubscribedItem};
 use crate::client_api::{Build, Client};
-use liquidlauncher_minecraft::progress::{ProgressReceiver, ProgressUpdate};
+use liquidlauncher_minecraft::progress::{Label, ProgressReceiver, ProgressUpdate};
 
 /// Filename prefix for add-on jars staged into the mods directory.
 ///
 /// Matches what LiquidBounce's own `AddonInstaller` writes, so a jar staged by either program is
 /// recognised by the other.
-pub const ADDON_PREFIX: &str = "liquidbounce-addon-";
+pub(crate) const ADDON_PREFIX: &str = "liquidbounce-addon-";
 
 /// Installs and copies into the mods directory, for the launched build, the newest revision of
 /// every subscribed add-on that fits it.
@@ -76,7 +76,7 @@ pub async fn stage_addons(
 
     for item in &addons {
         let Some((staged, jar)) =
-            staged_jar(client, &game, build, item, &remembered, progress).await
+            staged_jar(client, game, build, item, &remembered, progress).await
         else {
             continue;
         };
@@ -214,10 +214,9 @@ async fn staged_jar(
         }
     }
 
-    progress.progress_update(ProgressUpdate::set_label(format!(
-        "Installing add-on {}",
-        item.name
-    )));
+    progress.progress_update(ProgressUpdate::SetLabel(Label::InstallingAddon {
+        name: item.name.clone(),
+    }));
     let url = api::download_url(client, item.id, target.revision);
     let chosen = match install::install(game, item.id, target.revision, &url).await {
         Ok(()) => Some(target),

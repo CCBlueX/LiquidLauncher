@@ -30,6 +30,7 @@ pub mod commands;
 pub mod effects;
 pub mod options;
 pub mod runner;
+pub mod translations;
 pub mod webview;
 
 pub static LAUNCHER_DIRECTORY: LazyLock<ProjectDirs> = LazyLock::new(|| {
@@ -84,5 +85,28 @@ impl AppState {
             Folders::Options => None,
             Folders::Portable { data, .. } => Some(data.join("webview")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppState, Folders, GameDir, Options};
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn portable_paths_ignore_launcher_options() {
+        let client = PathBuf::from("LiquidBounce");
+        let data = client.join("injector");
+        let state = AppState::new(Folders::Portable {
+            data: data.clone(),
+            game: GameDir::at(data.clone(), client.clone()),
+        });
+        let (root, game) = state.folders(&Options::default()).await.unwrap();
+        assert_eq!(root, data);
+        assert_eq!(state.config_dir(), data);
+        assert_eq!(state.webview_dir(), Some(data.join("webview")));
+        assert_eq!(game.path(), data);
+        assert_eq!(game.client(), client);
+        assert!(AppState::new(Folders::Options).webview_dir().is_none());
     }
 }

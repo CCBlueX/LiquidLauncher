@@ -26,6 +26,7 @@ pub mod auth;
 pub mod error;
 pub mod java;
 pub mod launcher;
+pub mod log;
 pub mod progress;
 mod rule_interpreter;
 pub mod utils;

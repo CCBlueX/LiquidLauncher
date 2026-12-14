@@ -2,6 +2,7 @@
     import { createEventDispatcher } from "svelte";
     import ButtonLaunchArea from "./ButtonLaunchArea.svelte";
     import Instances from "./Instances.svelte";
+    import { _ } from "svelte-i18n";
 
     export let versionInfo;
     export let mcVersion;
@@ -44,16 +45,16 @@
     {#if instance?.id}
         <div class="running-button-wrapper">
             <ButtonLaunchArea
-                    text={isAttached ? "Detach" : "Terminate"}
+                    text={$_(isAttached ? "launch.detach" : "launch.terminate")}
                     active={true}
                     disabled={instance.state === "detaching"}
                     on:click={() => dispatch("terminate")}
             />
-            <ButtonLaunchArea text="Log" active={false} on:click={() => dispatch("showClientLog")} />
+            <ButtonLaunchArea text={$_("launch.log")} active={false} on:click={() => dispatch("showClientLog")} />
         </div>
     {:else}
         <ButtonLaunchArea
-                text={instance || !canStart ? "Attach LiquidBounce" : "Launch LiquidBounce"}
+                text={$_(instance || !canStart ? "launch.attach" : "launch.launch")}
                 active={false}
                 disabled={!canLaunch || !!instance?.unsupported}
                 on:click={() => dispatch("launch")}

@@ -32,14 +32,12 @@ use uuid::Uuid;
 use liquidbounce::client_api::{BlogPost, Client, JavaVendor, PaginatedResponse};
 use liquidbounce::client_api::LoaderMod;
 use liquidlauncher_gui::commands::{
-    add_runner, client_exited, client_failed, data_directory, failed, handle_log, handle_progress,
-    handle_stderr, handle_stdout, skip_account,
+    add_runner, client_exited, client_failed, failed, launcher_data, skip_account,
 };
 use liquidlauncher_gui::AppState;
-use liquidbounce::marketplace;
+use liquidlauncher_gui::runner::Runner;
 use liquidbounce::modrinth::{self, CustomMod};
 use liquidlauncher_gui::options::Options;
-use liquidbounce::game_dir::GameDir;
 use liquidbounce::instance::{Instance, InstanceState};
 use liquidbounce::prelauncher;
 use crate::LAUNCHER_VERSION;
@@ -181,10 +179,11 @@ pub(crate) async fn run_client(
     build_id: u32,
     options: Options,
     mods: Vec<LoaderMod>,
+    language: String,
     window: Window,
     app_state: tauri::State<'_, AppState>,
 ) -> Result<u32, String> {
-    let data = data_directory(&options).await?;
+    let (data, game) = app_state.folders(&options).await?;
 
     let minecraft_account = options
         .start_options
@@ -227,9 +226,9 @@ pub(crate) async fn run_client(
             ..Default::default()
         },
     )?;
-    marketplace::game_started();
 
-    let client_account = skip_account(&client, &options.premium_options, &GameDir::new(&data), &runner).await;
+
+    let client_account = skip_account(&client, &options.premium_options, &game, &runner).await;
 
     let id = runner.id;
 
@@ -248,6 +247,7 @@ pub(crate) async fn run_client(
         keep_launcher_open: options.launcher_options.keep_launcher_open,
         concurrent_downloads: options.launcher_options.concurrent_downloads,
         vanilla_integration: options.start_options.installation,
+        language,
     };
 
     thread::spawn(move || {
@@ -258,11 +258,7 @@ pub(crate) async fn run_client(
             .block_on(async {
                 let keep_launcher_open = parameters.keep_launcher_open;
 
-                let launcher_data = LauncherData {
-                    on_stdout: handle_stdout,
-                    on_stderr: handle_stderr,
-                    on_progress: handle_progress,
-                    on_log: handle_log,
+                let launcher_data: LauncherData<Runner> = LauncherData {
                     on_start: |runner, pid| {
                         runner.update(|instance| {
                             instance.pid = Some(pid);
@@ -270,8 +266,7 @@ pub(crate) async fn run_client(
                         })
                     },
                     hide_window: |runner| runner.window.lock().unwrap().hide().unwrap(),
-                    data: Box::new(runner.clone()),
-                    terminator: terminator_rx,
+                    ..launcher_data(&runner, terminator_rx)
                 };
 
                 let launched = prelauncher::launch(
@@ -290,10 +285,10 @@ pub(crate) async fn run_client(
                         runner.window.lock().unwrap().show().unwrap();
                     }
 
-                    let message = format!("An error occured:\n\n{:?}", e);
+                    let message = format!("An error occurred:\n\n{:?}", e);
                     client_failed(&runner, &message);
                 };
-                client_exited(&runner, &GameDir::new(data)).await;
+                client_exited(&runner, &game).await;
                 if quits {
                     exit(0);
                 }

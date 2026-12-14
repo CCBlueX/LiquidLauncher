@@ -1,8 +1,11 @@
 <script>
+    import {_} from "svelte-i18n";
     import {invoke} from "@tauri-apps/api/core";
     import {listen} from "@tauri-apps/api/event";
     import {exit} from "@tauri-apps/plugin-process";
     import {onMount} from "svelte";
+    import {pollInstances, selectedInstance} from "../main/instances.js";
+    import {useLanguage} from "../../i18n.js";
     import WindowFrame from "../common/WindowFrame.svelte";
     import VerticalFlexWrapper from "../common/VerticalFlexWrapper.svelte";
     import TitleBar from "../common/TitleBar.svelte";
@@ -21,6 +24,7 @@
     import Tabs from "../settings/tab/Tabs.svelte";
     import ButtonSetting from "../settings/ButtonSetting.svelte";
 
+    $: loadingText = $_("common.loading");
     let options = null;
     let client = null;
     let clientAccount = null;
@@ -37,16 +41,17 @@
 
     let logs = {};
     let logShown = null;
-    let progressState = {max: 0, value: 0, text: "", speed: 0};
+    let progressState = {max: 0, value: 0, label: null, speed: 0};
 
     async function setup() {
         try {
             options = await invoke("get_options");
+            await useLanguage(options.launcher.language ?? navigator.language);
             client = await invoke("setup_client", {sessionToken: options.launcher.sessionToken});
             clientAccount = await invoke("client_account", {client, options}).catch(() => null);
             await updateBuild();
         } catch (e) {
-            error = {message: "Failed to establish connection with LiquidBounce API", error: e};
+            error = {message: $_("errors.api"), error: e};
             return;
         }
         await refreshInstances();
@@ -65,7 +70,7 @@
     async function clearData() {
         try {
             await invoke("clear_data");
-            alert("Downloads cleared.");
+            alert($_("injector.cleared"));
         } catch (e) {
             alert(`${e}`);
         }
@@ -78,7 +83,7 @@
             console.error("Failed to list the running instances:", e);
             return;
         }
-        instance = instances.find(listed => instance && listed.pid === instance.pid)
+        instance = selectedInstance(instances, instance)
             ?? (instances.length === 1 && instances[0].state !== "blocked" ? instances[0] : null);
     }
 
@@ -88,12 +93,12 @@
         if (busy || !instance) return;
         try {
             loading = true;
-            progressState = {max: 0, value: 0, text: "Loading LiquidBounce into the game...", speed: 0};
+            progressState = {max: 0, value: 0, label: {key: "attachingClient"}, speed: 0};
             const id = await invoke("load_client", {client, buildId: build.buildId, options, mods: [], pid: instance.pid});
             await refreshInstances();
             instance = instances.find(listed => listed.id === id) ?? instance;
         } catch (e) {
-            logs[0] = [`Failed to load LiquidBounce: ${e}`];
+            logs[0] = [{kind: "launcher", level: "ERROR", text: $_("main.attachFailed", {values: {error: `${e}`}})}];
             logShown = 0;
         } finally {
             loading = false;
@@ -112,7 +117,7 @@
 
     listen("progress-update", event => {
         const {type, value} = event.payload;
-        const key = {max: "max", progress: "value", label: "text", speed: "speed"}[type];
+        const key = {max: "max", progress: "value", label: "label", speed: "speed"}[type];
         if (key) progressState[key] = value;
     });
 
@@ -121,8 +126,7 @@
 
     onMount(() => {
         setup();
-        const timer = setInterval(() => document.hidden || !client || refreshInstances(), 3000);
-        return () => clearInterval(timer);
+        return pollInstances(() => client && refreshInstances());
     });
 </script>
 
@@ -139,8 +143,8 @@
         {/if}
 
         {#if settingsShown}
-            <SettingsContainer title="Settings" fill={settingsTab === "Client"} on:hideSettings={() => settingsShown = false}>
-                <Tabs tabs={["Client", "Account", "Files"]} bind:activeTab={settingsTab} slot="tabs" />
+            <SettingsContainer title={$_("common.settings")} fill={settingsTab === "Client"} on:hideSettings={() => settingsShown = false}>
+                <Tabs tabs={["Client", "Account", "Files"]} label={tab => tab === "Client" ? $_("settings.tabs.client") : $_(`injector.${tab.toLowerCase()}`)} bind:activeTab={settingsTab} slot="tabs" />
 
                 {#if settingsTab === "Client"}
                     <ClientSettings
@@ -153,8 +157,8 @@
                 {:else if settingsTab === "Account"}
                     <PremiumSettings {client} bind:options bind:clientAccount />
                 {:else}
-                    <ButtonSetting text="Open LiquidBounce Folder" color="#4677FF" on:click={() => invoke("open_folder", {options}).catch(e => alert(`${e}`))} />
-                    <ButtonSetting text="Clear Downloads" color="#B83529" on:click={clearData} />
+                    <ButtonSetting text={$_("injector.openFolder")} color="#4677FF" on:click={() => invoke("open_folder", {options}).catch(e => alert(`${e}`))} />
+                    <ButtonSetting text={$_("injector.clear")} color="#B83529" on:click={clearData} />
                 {/if}
             </SettingsContainer>
         {/if}
@@ -164,7 +168,7 @@
                 <Logo />
                 <div class="buttons">
                     <button class="button-account" type="button" on:click={() => settingsShown = true}>
-                        <img src="img/icon/icon-cog.svg" alt="Settings">
+                        <img src="img/icon/icon-cog.svg" alt={$_("common.settings")}>
                     </button>
                     <ButtonClose />
                 </div>
@@ -181,12 +185,12 @@
                 <LaunchArea
                         versionInfo={{
                             bannerUrl: "img/banner.png",
-                            title: build ? `LiquidBounce v${build.lbVersion}` : "Loading...",
-                            date: build?.dateDay || "Loading...",
-                            description: build?.changelog || "Loading..."
+                            title: build ? `LiquidBounce v${build.lbVersion}` : loadingText,
+                            date: build?.dateDay || loadingText,
+                            description: build?.changelog || loadingText
                         }}
-                        mcVersion={build?.mcVersion || "Loading..."}
-                        lbVersion={build?.lbVersion || "Loading..."}
+                        mcVersion={build?.mcVersion || loadingText}
+                        lbVersion={build?.lbVersion || loadingText}
                         canLaunch={!!build && !!instance && !busy}
                         canStart={false}
                         {instances}

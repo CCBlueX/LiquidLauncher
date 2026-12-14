@@ -16,10 +16,9 @@
  * You should have received a copy of the GNU General Public License
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
-mod format;
+
 #[cfg(windows)]
 mod hosts;
 
-pub use format::*;
 #[cfg(windows)]
 pub use hosts::*;
