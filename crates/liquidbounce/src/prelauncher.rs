@@ -37,7 +37,8 @@ use liquidlauncher_minecraft::progress::{
     get_max, get_progress, Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use liquidlauncher_minecraft::version::{VersionManifest, VersionProfile};
-use liquidlauncher_minecraft::utils::{download_file, download_request, get_maven_artifact_path, zip_entry};
+use liquidlauncher_minecraft::utils::{download_request, zip_entry};
+pub use crate::repository::{repository_jar, repository_url};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 use backon::{ExponentialBuilder, Retryable};
@@ -389,39 +390,4 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
     }
 
     Ok(())
-}
-
-pub async fn repository_jar(
-    data: &Path,
-    manifest: &LaunchManifest,
-    repository: &str,
-    artifact: &str,
-    progress: &impl ProgressReceiver,
-    on_progress: impl Fn(u64, u64),
-) -> Result<PathBuf> {
-    let maven_path = get_maven_artifact_path(artifact)?;
-    let path = data.join("mod_cache").join(&maven_path);
-    if path.exists() {
-        return Ok(path);
-    }
-
-    progress.log(&format!("Downloading {} from {}", artifact, repository));
-    let url = format!("{}{}", repository_url(manifest, repository)?, maven_path);
-    let contents = download_file(&url, on_progress).await?;
-
-    fs::create_dir_all(path.parent().context("a Maven path has a parent")?).await?;
-    fs::write(&path, contents)
-        .await
-        .with_context(|| format!("Failed to write {}", artifact))?;
-    Ok(path)
-}
-
-pub fn repository_url<'a>(manifest: &'a LaunchManifest, repository: &str) -> Result<&'a str> {
-    let url = manifest.repositories.get(repository).ok_or_else(|| {
-        LauncherError::InvalidVersionProfile(format!(
-            "There is no repository specified with the name {}",
-            repository
-        ))
-    })?;
-    Ok(url)
 }
