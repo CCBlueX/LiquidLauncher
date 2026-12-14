@@ -17,116 +17,57 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use backon::{ExponentialBuilder, Retryable};
 use std::path::PathBuf;
 use std::process::exit;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{
-    sync::{Arc, Mutex},
-    thread,
-};
-use minecraft_auth::java::JavaAuthManager;
-use minecraft_auth::msa::constants::JAVA_TITLE_ID;
-use serde_json::json;
-use tauri::Window;
-use tokio::fs;
-use tokio::sync::oneshot;
-use tracing::{error, info, warn};
-use uuid::Uuid;
+use std::thread;
 
-use super::{failed, game_dir};
-use liquidbounce::builds::{self, BuildPage};
-use liquidbounce::client_api::{BlogPost, Build, Changelog, Client, JavaVendor, PaginatedResponse};
-use liquidbounce::client_api::LoaderMod;
-use liquidbounce::marketplace;
+use backon::{ExponentialBuilder, Retryable};
+use liquidbounce::client_api::{BlogPost, Client, JavaVendor, LoaderMod, PaginatedResponse};
+use liquidbounce::instance::InstanceState;
 use liquidbounce::modrinth::{self, CustomMod};
+use liquidbounce::prelauncher;
+use liquidlauncher_gui::commands::{
+    add_runner, client_exited, client_failed, failed, game_dir, launcher_data, skip_account,
+};
 use liquidlauncher_gui::options::Options;
-use liquidbounce::auth::{shared, ClientAccount};
-use liquidbounce::game_dir::GameDir;
-use liquidbounce::instance::{Instance, InstanceState};
-use liquidlauncher_minecraft::log::{Level, LogLine};
-use liquidlauncher_gui::runner::{Runner, RunnerInstance, RunnerInstances};
+use liquidlauncher_gui::runner::Runner;
+use liquidlauncher_gui::AppState;
 use liquidlauncher_minecraft::auth::MinecraftAccount;
 use liquidlauncher_minecraft::launcher::{LauncherData, StartParameter};
-use liquidbounce::prelauncher;
-use liquidlauncher_minecraft::progress::ProgressUpdate;
-use crate::LAUNCHER_VERSION;
 use liquidlauncher_minecraft::HTTP_CLIENT;
-use crate::gui::AppState;
+use minecraft_auth::java::JavaAuthManager;
+use minecraft_auth::msa::constants::JAVA_TITLE_ID;
+use tauri::{State, Window};
+use tokio::fs;
+use tokio::runtime::Builder;
+use tracing::{info, warn};
+use uuid::Uuid;
 
-/// The build selected to launch, or `None` when the chosen one is gone.
-#[tauri::command]
-pub(crate) async fn request_build(
-    client: Client,
-    options: Options,
-    app_state: tauri::State<'_, AppState>,
-) -> Result<Option<Build>, String> {
-    let chosen = options.version_options.build_id != -1;
-    let is_gone = |error: &anyhow::Error| {
-        chosen
-            && error
-                .downcast_ref::<reqwest::Error>()
-                .and_then(reqwest::Error::status)
-                == Some(reqwest::StatusCode::NOT_FOUND)
-    };
-
-    let build = (|| async { builds::fetch_selected(&client, options.build_choice(), &app_state.build).await })
-        .retry(ExponentialBuilder::default())
-        .when(|error| !is_gone(error))
-        .notify(|err, dur| {
-            warn!("Failed to request the build. Retrying in {:?}. Error: {}", dur, err);
-        })
-        .await;
-
-    match build {
-        Ok(build) => Ok(Some(build)),
-        Err(error) if is_gone(&error) => Ok(None),
-        Err(error) => Err(format!("unable to request the build: {:?}", error)),
-    }
-}
-
-/// A page of the builds to choose from, releases or all of them as the options show them.
-#[tauri::command]
-pub(crate) async fn request_build_page(
-    client: Client,
-    options: Options,
-    page: u32,
-) -> Result<BuildPage, String> {
-    builds::page(
-        &client,
-        page,
-        options.launcher_options.show_nightly_builds,
-        options.version_options.build_id,
-    )
-    .await
-    .map_err(failed("request builds"))
-}
+use crate::LAUNCHER_VERSION;
 
 #[tauri::command]
 pub(crate) async fn get_java_distributions(client: Client) -> Result<Vec<JavaVendor>, String> {
-    client.java_distributions().await.map_err(failed("load Java distributions"))
+    client
+        .java_distributions()
+        .await
+        .map_err(failed("load Java distributions"))
 }
 
 #[tauri::command]
-pub(crate) async fn fetch_blog_posts(client: Client, page: u32) -> Result<PaginatedResponse<BlogPost>, String> {
+pub(crate) async fn fetch_blog_posts(
+    client: Client,
+    page: u32,
+) -> Result<PaginatedResponse<BlogPost>, String> {
     (|| async { client.blog_posts(page).await })
         .retry(ExponentialBuilder::default())
         .notify(|err, dur| {
-            warn!("Failed to fetch blog posts. Retrying in {:?}. Error: {}", dur, err);
+            warn!(
+                "Failed to fetch blog posts. Retrying in {:?}. Error: {}",
+                dur, err
+            );
         })
         .await
         .map_err(|e| format!("unable to fetch blog posts: {:?}", e))
-}
-
-#[tauri::command]
-pub(crate) async fn fetch_changelog(client: Client, build_id: u32) -> Result<Changelog, String> {
-    (|| async { client.fetch_changelog(build_id).await })
-        .retry(ExponentialBuilder::default())
-        .notify(|err, dur| {
-            warn!("Failed to fetch changelog. Retrying in {:?}. Error: {}", dur, err);
-        })
-        .await
-        .map_err(|e| format!("unable to fetch changelog: {:?}", e))
 }
 
 #[tauri::command]
@@ -135,10 +76,13 @@ pub(crate) async fn request_mods(
     mc_version: &str,
     subsystem: &str,
 ) -> Result<Vec<LoaderMod>, String> {
-    let mods = (|| async { client.fetch_mods(&mc_version, &subsystem).await })
+    let mods = (|| async { client.fetch_mods(mc_version, subsystem).await })
         .retry(ExponentialBuilder::default())
         .notify(|err, dur| {
-            warn!("Failed to request mods. Retrying in {:?}. Error: {}", dur, err);
+            warn!(
+                "Failed to request mods. Retrying in {:?}. Error: {}",
+                dur, err
+            );
         })
         .await
         .map_err(|e| format!("unable to request mods: {:?}", e))?;
@@ -241,86 +185,6 @@ pub(crate) async fn delete_custom_mod(
     Ok(())
 }
 
-fn handle_stdout(runner: &Runner, data: &[u8]) -> anyhow::Result<()> {
-    let line = String::from_utf8_lossy(data);
-    let line = line.trim_end_matches(['\r', '\n']);
-    info!("{}", line);
-    output(runner, LogLine::parse(line))
-}
-
-fn handle_stderr(runner: &Runner, data: &[u8]) -> anyhow::Result<()> {
-    let line = String::from_utf8_lossy(data);
-    let line = line.trim_end_matches(['\r', '\n']);
-    error!("{}", line);
-    output(runner, LogLine::parse(line))
-}
-
-fn handle_progress(runner: &Runner, progress_update: ProgressUpdate) -> anyhow::Result<()> {
-    runner.emit("progress-update", &progress_update)?;
-
-    if let ProgressUpdate::SetLabel(label) = progress_update {
-        handle_log(runner, &label.to_string())?;
-    }
-    Ok(())
-}
-
-fn handle_log(runner: &Runner, msg: &str) -> anyhow::Result<()> {
-    info!("{}", msg);
-    let _ = output(runner, LogLine::Launcher { text: msg.to_owned(), level: Level::Info });
-    Ok(())
-}
-
-fn handle_error(runner: &Runner, msg: &str) -> anyhow::Result<()> {
-    error!("{}", msg);
-    output(runner, LogLine::Launcher { text: msg.to_owned(), level: Level::Error })
-}
-
-fn output(runner: &Runner, line: LogLine) -> anyhow::Result<()> {
-    runner.emit("process-output", json!({ "id": runner.id, "line": line }))
-}
-
-fn add_runner(
-    instances: &RunnerInstances,
-    window: Window,
-    build: &Build,
-    username: &str,
-) -> Result<(Runner, oneshot::Receiver<()>), String> {
-    static NEXT_ID: AtomicU32 = AtomicU32::new(1);
-
-    let mut runners = instances
-        .lock()
-        .map_err(|e| format!("unable to lock runner instances: {:?}", e))?;
-    let is_starting = |runner: &RunnerInstance| runner.instance.state == InstanceState::Starting;
-    if runners.values().any(is_starting) {
-        return Err("another instance is still starting".to_string());
-    }
-
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let (terminator, terminated) = oneshot::channel();
-    runners.insert(
-        id,
-        RunnerInstance {
-            terminator: Some(terminator),
-            instance: Instance {
-                id,
-                pid: None,
-                version: build.mc_version.clone(),
-                lb_version: build.lb_version.clone(),
-                username: username.to_owned(),
-                state: InstanceState::Starting,
-            },
-        },
-    );
-
-    let runner = Runner {
-        id,
-        // A shared mutex for the window object.
-        window: Arc::new(Mutex::new(window)),
-        instances: instances.clone(),
-    };
-    Ok((runner, terminated))
-}
-
 #[tauri::command]
 pub(crate) async fn run_client(
     client: Client,
@@ -329,7 +193,7 @@ pub(crate) async fn run_client(
     mods: Vec<LoaderMod>,
     language: String,
     window: Window,
-    app_state: tauri::State<'_, AppState>,
+    app_state: State<'_, AppState>,
 ) -> Result<u32, String> {
     let game = game_dir(&options).await?;
 
@@ -369,19 +233,8 @@ pub(crate) async fn run_client(
         &launch_manifest.build,
         &account_name,
     )?;
-    marketplace::game_started();
 
-    let client_account = if options.premium_options.skip_advertisement {
-        premium_account(&client, &game)
-            .await
-            .unwrap_or_else(|e| {
-                let message = format!("Failed to authenticate client account: {:?}", e);
-                let _ = handle_error(&runner, &message);
-                None
-            })
-    } else {
-        None
-    };
+    let client_account = skip_account(&client, &options.premium_options, &game, &runner).await;
 
     let id = runner.id;
 
@@ -389,7 +242,7 @@ pub(crate) async fn run_client(
         launcher_name: "LiquidLauncher",
         launcher_version: LAUNCHER_VERSION,
         java_distribution: options.start_options.java_distribution,
-        jvm_args: options.start_options.jvm_args.unwrap_or_else(|| vec![]),
+        jvm_args: options.start_options.jvm_args.unwrap_or_default(),
         memory: options.start_options.memory,
         auth_player_name: account_name,
         auth_uuid: uuid,
@@ -404,18 +257,14 @@ pub(crate) async fn run_client(
     };
 
     thread::spawn(move || {
-        tokio::runtime::Builder::new_current_thread()
+        Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap()
             .block_on(async {
                 let keep_launcher_open = parameters.keep_launcher_open;
 
-                let launcher_data = LauncherData {
-                    on_stdout: handle_stdout,
-                    on_stderr: handle_stderr,
-                    on_progress: handle_progress,
-                    on_log: handle_log,
+                let launcher_data: LauncherData<Runner> = LauncherData {
                     on_start: |runner, pid| {
                         runner.update(|instance| {
                             instance.pid = Some(pid);
@@ -423,8 +272,7 @@ pub(crate) async fn run_client(
                         })
                     },
                     hide_window: |runner| runner.window.lock().unwrap().hide().unwrap(),
-                    data: Box::new(runner.clone()),
-                    terminator: terminator_rx,
+                    ..launcher_data(&runner, terminator_rx)
                 };
 
                 let launched = prelauncher::launch(
@@ -444,17 +292,9 @@ pub(crate) async fn run_client(
                     }
 
                     let message = format!("An error occurred:\n\n{:?}", e);
-                    runner
-                        .emit("client-error", json!({ "id": runner.id }))
-                        .unwrap();
-                    handle_error(&runner, &message).unwrap();
+                    client_failed(&runner, &message);
                 };
-                marketplace::game_exited(&game).await;
-
-                runner.instances.lock().unwrap().remove(&runner.id);
-                runner
-                    .emit("client-exited", json!({ "id": runner.id }))
-                    .unwrap();
+                client_exited(&runner, &game).await;
                 if quits {
                     exit(0);
                 }
@@ -462,46 +302,4 @@ pub(crate) async fn run_client(
     });
 
     Ok(id)
-}
-
-#[tauri::command]
-pub(crate) async fn list_instances(
-    app_state: tauri::State<'_, AppState>,
-) -> Result<Vec<Instance>, String> {
-    let instances = app_state
-        .runner_instances
-        .lock()
-        .map_err(|e| format!("unable to lock runner instances: {:?}", e))?
-        .values()
-        .map(|runner| runner.instance.clone())
-        .collect();
-    Ok(instances)
-}
-
-async fn premium_account(client: &Client, game: &GameDir) -> anyhow::Result<Option<ClientAccount>> {
-    let Some(account) = shared::read(game).await? else {
-        return Ok(None);
-    };
-    let account = shared::renew(game, account).await?;
-    let premium = client.fetch_user(&account).await?.premium;
-    Ok(premium.then_some(account))
-}
-
-#[tauri::command]
-pub(crate) async fn terminate(
-    id: u32,
-    app_state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
-    let terminator = app_state
-        .runner_instances
-        .lock()
-        .map_err(|e| format!("unable to lock runner instances: {:?}", e))?
-        .get_mut(&id)
-        .and_then(|runner| runner.terminator.take());
-
-    if let Some(terminator) = terminator {
-        info!("Stopping instance {id}");
-        let _ = terminator.send(());
-    }
-    Ok(())
 }
