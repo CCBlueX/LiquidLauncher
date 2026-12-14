@@ -19,7 +19,7 @@
 use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
 
-use reqwest::Client;
+use reqwest::{Client, ClientBuilder};
 
 #[cfg(feature = "auth")]
 pub mod auth;
@@ -34,7 +34,7 @@ pub mod version;
 
 pub static USER_AGENT: OnceLock<String> = OnceLock::new();
 
-pub static HTTP_CLIENT: LazyLock<Client> = LazyLock::new(|| {
+fn http_client_builder() -> ClientBuilder {
     let user_agent = USER_AGENT.get_or_init(|| {
         concat!("liquidlauncher-minecraft/", env!("CARGO_PKG_VERSION")).to_owned()
     });
@@ -44,6 +44,8 @@ pub static HTTP_CLIENT: LazyLock<Client> = LazyLock::new(|| {
         // Stall between reads, not a whole-request timeout: this client also
         // downloads large assets, which are slow but not stuck.
         .read_timeout(Duration::from_secs(60))
-        .build()
-        .unwrap_or_else(|_| Client::new())
+}
+
+pub static HTTP_CLIENT: LazyLock<Client> = LazyLock::new(|| {
+    http_client_builder().build().unwrap_or_else(|_| Client::new())
 });

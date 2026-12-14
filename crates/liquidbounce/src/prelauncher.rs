@@ -20,8 +20,9 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use std::io::Cursor;
+use tempfile::NamedTempFile;
 use tokio::fs;
 use tracing::*;
 
@@ -37,7 +38,7 @@ use liquidlauncher_minecraft::progress::{
     get_max, get_progress, Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use liquidlauncher_minecraft::version::{VersionManifest, VersionProfile};
-use liquidlauncher_minecraft::utils::{download_request, zip_entry};
+use liquidlauncher_minecraft::utils::{download_request, is_safe_filename, zip_entry};
 pub use crate::repository::{repository_jar, repository_url};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
@@ -292,6 +293,8 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
             continue;
         }
 
+        let filename = format!("{}.jar", current_mod.name);
+        ensure!(is_safe_filename(&filename), "Invalid mod filename: {filename}");
         launcher_data.progress_update(ProgressUpdate::SetLabel(Label::DownloadingRecommendedMod {
             name: current_mod.name.clone(),
         }));
@@ -381,12 +384,11 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
         }
 
         // Copy the mod.
-        fs::copy(
-            &current_mod_path,
-            mods_path.join(format!("{}.jar", current_mod.name)),
-        )
-        .await
-        .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
+        let staged = NamedTempFile::new_in(&mods_path)?.into_temp_path();
+        fs::copy(&current_mod_path, &staged)
+            .await
+            .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
+        staged.persist(mods_path.join(filename))?;
     }
 
     Ok(())
