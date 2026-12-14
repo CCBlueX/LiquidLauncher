@@ -46,12 +46,11 @@ pub(crate) const ADDON_PREFIX: &str = "liquidbounce-addon-";
 /// Called once `clear_mods` emptied that directory and the build's and the custom mods are back.
 pub async fn stage_addons(
     client: &Client,
-    data: &Path,
+    game: &GameDir,
     build: &Build,
     progress: &impl ProgressReceiver,
 ) -> Result<()> {
-    let game = GameDir::new(data);
-    let addons: Vec<_> = subscriptions::read(&game)
+    let addons: Vec<_> = subscriptions::read(game)
         .await?
         .into_iter()
         .filter(|item| item.item_type == ItemType::Addon)
@@ -71,12 +70,13 @@ pub async fn stage_addons(
 
     let mods = game.mods();
     fs::create_dir_all(&mods).await?;
+    let data = game.data();
     let mut remembered = read_staged(data).await;
     let unchanged = remembered.clone();
 
     for item in &addons {
         let Some((staged, jar)) =
-            staged_jar(client, &game, build, item, &remembered, progress).await
+            staged_jar(client, game, build, item, &remembered, progress).await
         else {
             continue;
         };

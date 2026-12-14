@@ -22,7 +22,7 @@ mod discovery;
 mod jars;
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use modloader::{Error, Loaded, ModLoader};
@@ -41,7 +41,7 @@ use liquidlauncher_minecraft::progress::{Label, ProgressReceiver, ProgressUpdate
 
 pub async fn load<D: DownloadPage + Clone + 'static>(
     pid: u32,
-    data: &Path,
+    game: &GameDir,
     manifest: &LaunchManifest,
     additional_mods: &[LoaderMod],
     client: &Client,
@@ -53,6 +53,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
     launcher_data.progress_update(ProgressUpdate::set_max());
     launcher_data.progress_update(ProgressUpdate::SetProgress(0));
 
+    let data = game.data();
     let build = &manifest.build;
     let agent = artifact(data, manifest, "modloader", launcher_data).await?;
     let loader = ModLoader::new(pid, agent).with_injection();
@@ -77,7 +78,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
     }
 
     prelauncher::setup_mods(
-        data,
+        game,
         manifest,
         additional_mods,
         client,
@@ -86,8 +87,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
     )
     .await?;
 
-    let game_dir = GameDir::new(data);
-    let folder = game_dir.client();
+    let folder = game.client();
     fs::create_dir_all(&folder).await?;
     let mut properties = vec![
         ("net.ccbluex.liquidbounce.api.url", client.url().to_owned()),
@@ -118,7 +118,7 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
         optional,
         required,
         addons,
-    } = grouped(jars_in(&game_dir.mods()).await?, &manifest.mods);
+    } = grouped(jars_in(&game.mods()).await?, &manifest.mods);
     let mut client_jars = Vec::new();
     if !has_runtime_mod(&required).await {
         client_jars.push(artifact(data, manifest, "modloader-liquidbounce", launcher_data).await?);

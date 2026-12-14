@@ -3,14 +3,14 @@ on:
   push:
     branches:
       - main
-  pull_request:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-tauri:
+    timeout-minutes: 45
     permissions:
       contents: write
     strategy:
@@ -20,7 +20,7 @@ jobs:
           - platform: macos-latest
             args: >-
               --target aarch64-apple-darwin
-          - platform: macos-latest
+          - platform: macos-15-intel
             args: >-
               --target x86_64-apple-darwin
           - platform: ubuntu-22.04
@@ -34,7 +34,6 @@ jobs:
 
           - platform: windows-11-arm
             args: >-
-
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -57,7 +56,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: >-
-            ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+            ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || matrix.platform == 'macos-15-intel' && 'x86_64-apple-darwin' || '' }}
 
       - name: install dependencies (ubuntu only)
         if: startsWith(matrix.platform, 'ubuntu')
@@ -85,38 +84,27 @@ jobs:
           bun run build
 
       - name: Build and release
-        if: github.event_name == 'push'
+        if: "startsWith(github.event.head_commit.message, 'release: ')"
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-          # Development builds show the translations of the version in development.
-          TRANSLATIONS_CHANNEL: >-
-            ${{ !startsWith(github.event.head_commit.message, 'release: ') && 'next' || '' }}
         with:
           projectPath: crates/launcher
           tauriScript: bun run --cwd ../../ui launcher
+          retryAttempts: 2
           args: >-
             ${{ matrix.args }}
-          tagName: >-
-            ${{ startsWith(github.event.head_commit.message, 'release: ') && 'v__VERSION__' || format('v__VERSION__-{0}', github.sha) }}
-          releaseName: >-
-            ${{ startsWith(github.event.head_commit.message, 'release: ') && 'Release v__VERSION__' || format('Development build - {0}', github.sha) }}
-          releaseBody: >-
-            ${{ startsWith(github.event.head_commit.message, 'release: ') && 'See the assets to download and install this version.' || format('Development build from commit {0}
-
-            This is an automated build from the latest commit. It may be unstable.
-
-            Commit message: {1}', github.sha, github.event.head_commit.message) }}
-          releaseDraft: >-
-            ${{ startsWith(github.event.head_commit.message, 'release: ') }}
-          prerelease: >-
-            ${{ !startsWith(github.event.head_commit.message, 'release: ') }}
+          tagName: v__VERSION__
+          releaseName: Release v__VERSION__
+          releaseBody: See the assets to download and install this version.
+          releaseDraft: true
+          prerelease: false
 
       - name: Build
         id: build
-        if: github.event_name == 'pull_request'
+        if: "!startsWith(github.event.head_commit.message, 'release: ')"
         uses: tauri-apps/tauri-action@v0
         env:
           TRANSLATIONS_CHANNEL: next
@@ -127,8 +115,9 @@ jobs:
             ${{ matrix.args }} --config {"bundle":{"createUpdaterArtifacts":false}}
 
       - name: Upload artifacts
-        if: github.event_name == 'pull_request'
+        if: "!startsWith(github.event.head_commit.message, 'release: ')"
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}-${{ strategy.job-index }}
           path: ${{ join(fromJSON(steps.build.outputs.artifactPaths), fromJSON('"\n"')) }}
+          retention-days: 14

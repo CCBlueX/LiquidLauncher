@@ -18,6 +18,7 @@
  */
 use anyhow::{bail, Result};
 use once_cell::sync::Lazy;
+use sanitize_filename::{is_sanitized_with_options, OptionsForCheck};
 use serde::Deserialize;
 use std::env::consts;
 use std::fmt::Display;
@@ -28,6 +29,11 @@ use sysinfo::{
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
+
+pub fn is_safe_filename(name: &str) -> bool {
+    !name.is_empty()
+        && is_sanitized_with_options(name, OptionsForCheck { windows: true, truncate: true })
+}
 
 /// Get the total memory of the system in bytes
 pub fn sys_memory() -> Result<u64> {

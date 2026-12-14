@@ -491,6 +491,21 @@ mod tests {
     use std::cell::RefCell;
 
     #[test]
+    fn repository_mods_use_maven_paths() -> Result<()> {
+        let source = |artifact: &str| ModSource::Repository {
+            repository: "example".into(),
+            artifact: artifact.into(),
+        };
+        assert_eq!(
+            source("net.example:sample:1.0").get_path()?,
+            "net/example/sample/1.0/sample-1.0.jar"
+        );
+        assert!(source("net.example:sample").get_path().is_err());
+        assert!(source("net.example:sample:1.0:extra").get_path().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn catalog_lists_local_distributions_as_the_api_orders_them() {
         let packages = from_value(json!([
             { "vendor": "second", "os": "linux", "arch": "x64", "major": 17 },

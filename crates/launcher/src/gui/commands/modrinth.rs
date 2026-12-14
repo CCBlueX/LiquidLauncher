@@ -20,13 +20,13 @@
 use tauri::State;
 use tracing::warn;
 
-use super::{failed, search_query};
 use liquidbounce::builds;
 use liquidbounce::client_api::Client;
-use crate::gui::AppState;
 use liquidbounce::modrinth::{self, Held, ModrinthMod, Search};
-use liquidlauncher_gui::options::Options;
 use liquidbounce::prelauncher;
+use liquidlauncher_gui::commands::{failed, search_query};
+use liquidlauncher_gui::options::Options;
+use liquidlauncher_gui::AppState;
 
 /// Modrinth mods for the selected build that it does not come with, and whether each is installed.
 #[tauri::command]
