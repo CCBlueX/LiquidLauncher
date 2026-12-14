@@ -17,10 +17,10 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use anyhow::Context;
+use anyhow::{Context, Error};
 use tauri::State;
 
-use super::{data_directory, failed, search_query};
+use super::{failed, search_query};
 use liquidbounce::builds;
 use liquidbounce::client_api::Client;
 use crate::gui::AppState;
@@ -32,8 +32,7 @@ use liquidbounce::game_dir::GameDir;
 /// Takes the options from the frontend, like `run_client`: Settings stores them only once it
 /// closes, so the stored ones may point at another data directory.
 async fn game_dir(options: &Options) -> anyhow::Result<GameDir> {
-    let data = data_directory(options).await.map_err(anyhow::Error::msg)?;
-    Ok(GameDir::new(data))
+    super::game_dir(options).await.map_err(Error::msg)
 }
 
 /// The installed add-ons, themes and scripts. Without `check` it reads the disk alone and returns at

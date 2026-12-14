@@ -43,8 +43,8 @@ struct Expiring {
     expires_at: u64,
 }
 
-pub async fn read(data: &Path) -> Result<Option<ClientAccount>> {
-    let path = path(data);
+pub async fn read(game: &GameDir) -> Result<Option<ClientAccount>> {
+    let path = path(game);
     let Some(root) = read_root(&path).await? else {
         return Ok(None);
     };
@@ -61,8 +61,8 @@ pub async fn read(data: &Path) -> Result<Option<ClientAccount>> {
     }))
 }
 
-pub async fn write(data: &Path, account: Option<&ClientAccount>) -> Result<()> {
-    let path = path(data);
+pub async fn write(game: &GameDir, account: Option<&ClientAccount>) -> Result<()> {
+    let path = path(game);
 
     let mut root = read_root(&path)
         .await?
@@ -96,14 +96,14 @@ pub async fn write(data: &Path, account: Option<&ClientAccount>) -> Result<()> {
     Ok(())
 }
 
-pub async fn renew(data: &Path, account: ClientAccount) -> Result<ClientAccount> {
+pub async fn renew(game: &GameDir, account: ClientAccount) -> Result<ClientAccount> {
     let account = account.renew().await?;
-    write(data, Some(&account)).await?;
+    write(game, Some(&account)).await?;
     Ok(account)
 }
 
-fn path(data: &Path) -> PathBuf {
-    GameDir::new(data).client().join("account.json")
+fn path(game: &GameDir) -> PathBuf {
+    game.client().join("account.json")
 }
 
 async fn read_root(path: &Path) -> Result<Option<Value>> {
@@ -166,21 +166,22 @@ mod tests {
         }
     }
 
-    fn file(data: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(path(data)).unwrap()).unwrap()
+    fn file(game: &GameDir) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(path(game)).unwrap()).unwrap()
     }
 
     #[tokio::test]
     async fn reads_what_the_client_writes() {
         let data = scratch("client");
-        std::fs::create_dir_all(path(&data).parent().unwrap()).unwrap();
+        let game = GameDir::new(&data);
+        std::fs::create_dir_all(path(&game).parent().unwrap()).unwrap();
         std::fs::write(
-            path(&data),
+            path(&game),
             r#"{"name":"account","value":[{"name":"account","value":{"session":{"accessToken":{"value":"access","expiresAt":1790000000123},"refreshToken":"refresh"}}}]}"#,
         )
         .unwrap();
 
-        let session = read(&data).await.unwrap().unwrap();
+        let session = read(&game).await.unwrap().unwrap();
         assert_eq!(session.access_token.secret(), "access");
         assert_eq!(session.expires_at, 1790000000);
         assert_eq!(session.refresh_token.secret(), "refresh");
@@ -191,15 +192,16 @@ mod tests {
     #[tokio::test]
     async fn signed_out_without_a_file_or_session() {
         let data = scratch("signed-out");
-        assert!(read(&data).await.unwrap().is_none());
+        let game = GameDir::new(&data);
+        assert!(read(&game).await.unwrap().is_none());
 
-        std::fs::create_dir_all(path(&data).parent().unwrap()).unwrap();
+        std::fs::create_dir_all(path(&game).parent().unwrap()).unwrap();
         std::fs::write(
-            path(&data),
+            path(&game),
             r#"{"name":"account","value":[{"name":"account","value":{}}]}"#,
         )
         .unwrap();
-        assert!(read(&data).await.unwrap().is_none());
+        assert!(read(&game).await.unwrap().is_none());
 
         std::fs::remove_dir_all(&data).unwrap();
     }
@@ -207,12 +209,13 @@ mod tests {
     #[tokio::test]
     async fn writes_what_the_client_reads() {
         let data = scratch("write");
+        let game = GameDir::new(&data);
 
-        write(&data, Some(&account("access", "refresh", 1790000000)))
+        write(&game, Some(&account("access", "refresh", 1790000000)))
             .await
             .unwrap();
         assert_eq!(
-            file(&data),
+            file(&game),
             json!({
                 "name": "account",
                 "value": [{
@@ -227,9 +230,9 @@ mod tests {
             })
         );
 
-        write(&data, None).await.unwrap();
+        write(&game, None).await.unwrap();
         assert_eq!(
-            file(&data),
+            file(&game),
             json!({ "name": "account", "value": [{ "name": "account", "value": {} }] })
         );
 
@@ -239,10 +242,11 @@ mod tests {
     #[tokio::test]
     async fn writes_keep_unknown_fields_and_entries() {
         let data = scratch("unknown");
-        std::fs::create_dir_all(path(&data).parent().unwrap()).unwrap();
+        let game = GameDir::new(&data);
+        std::fs::create_dir_all(path(&game).parent().unwrap()).unwrap();
         let other = json!({ "name": "other", "value": 1 });
         std::fs::write(
-            path(&data),
+            path(&game),
             json!({
                 "name": "account",
                 "value": [other, { "name": "account", "value": { "extra": true } }],
@@ -251,13 +255,13 @@ mod tests {
         )
         .unwrap();
 
-        write(&data, Some(&account("access", "refresh", 1)))
+        write(&game, Some(&account("access", "refresh", 1)))
             .await
             .unwrap();
-        write(&data, None).await.unwrap();
+        write(&game, None).await.unwrap();
 
         assert_eq!(
-            file(&data),
+            file(&game),
             json!({
                 "name": "account",
                 "value": [other, { "name": "account", "value": { "extra": true } }],

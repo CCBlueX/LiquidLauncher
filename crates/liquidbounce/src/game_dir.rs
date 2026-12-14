@@ -57,6 +57,10 @@ impl GameDir {
             .with_context(|| format!("Failed to move {} to {}", old.display(), new.display()))
     }
 
+    pub fn data(&self) -> &Path {
+        &self.data
+    }
+
     pub fn path(&self) -> PathBuf {
         Self::root(&self.data).join(CLIENT_EDITION)
     }

@@ -18,7 +18,7 @@
  */
 
 use backon::{ExponentialBuilder, Retryable};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::exit;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{
@@ -34,7 +34,7 @@ use tokio::sync::oneshot;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
-use super::{data_directory, failed};
+use super::{failed, game_dir};
 use liquidbounce::builds::{self, BuildPage};
 use liquidbounce::client_api::{BlogPost, Build, Changelog, Client, JavaVendor, PaginatedResponse};
 use liquidbounce::client_api::LoaderMod;
@@ -331,7 +331,7 @@ pub(crate) async fn run_client(
     window: Window,
     app_state: tauri::State<'_, AppState>,
 ) -> Result<u32, String> {
-    let data = data_directory(&options).await?;
+    let game = game_dir(&options).await?;
 
     let minecraft_account = options
         .start_options
@@ -372,7 +372,7 @@ pub(crate) async fn run_client(
     marketplace::game_started();
 
     let client_account = if options.premium_options.skip_advertisement {
-        premium_account(&client, &data)
+        premium_account(&client, &game)
             .await
             .unwrap_or_else(|e| {
                 let message = format!("Failed to authenticate client account: {:?}", e);
@@ -428,7 +428,7 @@ pub(crate) async fn run_client(
                 };
 
                 let launched = prelauncher::launch(
-                    &data,
+                    &game,
                     launch_manifest,
                     &client,
                     &client_account,
@@ -449,7 +449,7 @@ pub(crate) async fn run_client(
                         .unwrap();
                     handle_error(&runner, &message).unwrap();
                 };
-                marketplace::game_exited(&GameDir::new(data)).await;
+                marketplace::game_exited(&game).await;
 
                 runner.instances.lock().unwrap().remove(&runner.id);
                 runner
@@ -478,11 +478,11 @@ pub(crate) async fn list_instances(
     Ok(instances)
 }
 
-async fn premium_account(client: &Client, data: &Path) -> anyhow::Result<Option<ClientAccount>> {
-    let Some(account) = shared::read(data).await? else {
+async fn premium_account(client: &Client, game: &GameDir) -> anyhow::Result<Option<ClientAccount>> {
+    let Some(account) = shared::read(game).await? else {
         return Ok(None);
     };
-    let account = shared::renew(data, account).await?;
+    let account = shared::renew(game, account).await?;
     let premium = client.fetch_user(&account).await?.premium;
     Ok(premium.then_some(account))
 }
