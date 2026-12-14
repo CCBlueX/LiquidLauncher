@@ -107,8 +107,12 @@ impl fmt::Display for Label {
             Self::LoadingVersionProfile => write!(f, "Loading version profile..."),
             Self::InstallingAddon { name } => write!(f, "Installing add-on {name}"),
             Self::CopiedCustomMod { name } => write!(f, "Copied custom mod {name}"),
-            Self::DownloadingRecommendedMod { name } => write!(f, "Downloading recommended mod {name}"),
-            Self::OpeningModDownloadPage { name } => write!(f, "Opening download page for mod {name}"),
+            Self::DownloadingRecommendedMod { name } => {
+                write!(f, "Downloading recommended mod {name}")
+            }
+            Self::OpeningModDownloadPage { name } => {
+                write!(f, "Opening download page for mod {name}")
+            }
             Self::OpeningDownloadPage { attempt, attempts } => {
                 write!(f, "Opening download page... (Attempt {attempt}/{attempts})")
             }
@@ -116,7 +120,9 @@ impl fmt::Display for Label {
             Self::LaunchingBuild { commit } => write!(f, "Launching {commit}..."),
             Self::AskingGameVersion => write!(f, "Asking the game for its version..."),
             Self::LoadingIntoGame { commit } => write!(f, "Loading {commit} into the game..."),
-            Self::RunningInGame { version } => write!(f, "LiquidBounce runs in Minecraft {version}"),
+            Self::RunningInGame { version } => {
+                write!(f, "LiquidBounce runs in Minecraft {version}")
+            }
             Self::SettingUp => write!(f, "Setting up..."),
             Self::CheckingJre => write!(f, "Checking for JRE..."),
             Self::DownloadingJre => write!(f, "Downloading JRE..."),
@@ -151,4 +157,34 @@ impl ProgressUpdate {
 pub trait ProgressReceiver {
     fn progress_update(&self, update: ProgressUpdate);
     fn log(&self, msg: &str);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Label, ProgressUpdate};
+    use serde_json::to_string;
+
+    #[test]
+    fn attach_progress_payloads() {
+        for (label, payload) in [
+            (Label::AskingGameVersion, r#"{"key":"askingGameVersion"}"#),
+            (
+                Label::LoadingIntoGame {
+                    commit: "abc".into(),
+                },
+                r#"{"key":"loadingIntoGame","values":{"commit":"abc"}}"#,
+            ),
+            (
+                Label::RunningInGame {
+                    version: "26.3".into(),
+                },
+                r#"{"key":"runningInGame","values":{"version":"26.3"}}"#,
+            ),
+        ] {
+            assert_eq!(
+                to_string(&ProgressUpdate::SetLabel(label)).unwrap(),
+                format!(r#"{{"type":"label","value":{payload}}}"#)
+            );
+        }
+    }
 }

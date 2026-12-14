@@ -53,3 +53,33 @@ pub struct Instance {
     pub state: InstanceState,
     pub unsupported: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Instance, InstanceState};
+    use serde_json::to_string;
+
+    #[test]
+    fn instance_payload_and_busy_states() {
+        let instance = Instance {
+            pid: Some(42),
+            ..Instance::default()
+        };
+        assert_eq!(
+            to_string(&instance).unwrap(),
+            r#"{"id":null,"pid":42,"version":null,"lbVersion":null,"directory":null,"profile":null,"username":null,"state":"running","unsupported":null}"#
+        );
+        for (state, name, busy) in [
+            (InstanceState::Running, "running", false),
+            (InstanceState::Blocked, "blocked", false),
+            (InstanceState::Starting, "starting", true),
+            (InstanceState::Started, "started", false),
+            (InstanceState::Attaching, "attaching", true),
+            (InstanceState::Attached, "attached", false),
+            (InstanceState::Detaching, "detaching", false),
+        ] {
+            assert_eq!(to_string(&state).unwrap(), format!("\"{name}\""));
+            assert_eq!(state.is_busy(), busy);
+        }
+    }
+}
