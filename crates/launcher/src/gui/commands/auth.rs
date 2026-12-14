@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Window};
 use tracing::{debug, error, info};
 
-use super::data_directory;
+use super::game_dir;
 use liquidbounce::client_api::{Client, UserInformation};
 use crate::gui::AppState;
 use liquidlauncher_gui::options::Options;
@@ -74,8 +74,8 @@ pub(crate) async fn client_account(
     client: Client,
     options: Options,
 ) -> Result<Option<UserInformation>, String> {
-    let data = data_directory(&options).await?;
-    let Some(mut account) = shared::read(&data)
+    let game = game_dir(&options).await?;
+    let Some(mut account) = shared::read(&game)
         .await
         .map_err(|e| format!("unable to read client account: {:?}", e))?
     else {
@@ -83,7 +83,7 @@ pub(crate) async fn client_account(
     };
 
     if account.is_expired() {
-        account = shared::renew(&data, account)
+        account = shared::renew(&game, account)
             .await
             .map_err(|e| format!("unable to update access token: {:?}", e))?;
     }
@@ -114,7 +114,7 @@ pub(crate) async fn client_account_authenticate(
         .await
         .map_err(|e| format!("unable to fetch user information: {:?}", e))?;
 
-    shared::write(&data_directory(&options).await?, Some(&account))
+    shared::write(&game_dir(&options).await?, Some(&account))
         .await
         .map_err(|e| format!("unable to store client account: {:?}", e))?;
     Ok(user)
@@ -127,7 +127,7 @@ pub(crate) async fn client_account_logout(
 ) -> Result<(), String> {
     ensure_client_stopped(&app_state)?;
 
-    shared::write(&data_directory(&options).await?, None)
+    shared::write(&game_dir(&options).await?, None)
         .await
         .map_err(|e| format!("unable to store client account: {:?}", e))
 }

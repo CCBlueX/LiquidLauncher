@@ -37,8 +37,6 @@ pub(crate) use updater::*;
 pub(crate) use modrinth::*;
 pub(crate) use translations::*;
 
-use std::path::PathBuf;
-
 use liquidlauncher_gui::options::Options;
 use liquidbounce::game_dir::GameDir;
 
@@ -50,12 +48,12 @@ fn failed(action: &str) -> impl FnOnce(anyhow::Error) -> String + '_ {
 /// The data directory of the options, once the `gameDir` an older launcher left in it is moved.
 /// For every command that uses a game directory: its options may name another data directory
 /// than the stored ones.
-async fn data_directory(options: &Options) -> Result<PathBuf, String> {
+async fn game_dir(options: &Options) -> Result<GameDir, String> {
     let data = options.start_options.data_directory();
     GameDir::migrate(&data)
         .await
         .map_err(|error| format!("{error:#}"))?;
-    Ok(data)
+    Ok(GameDir::new(data))
 }
 
 /// A search query, or `None` when it is blank.
