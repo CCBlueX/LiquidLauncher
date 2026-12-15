@@ -21,27 +21,24 @@ use std::env;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Error;
+use liquidbounce::auth::accounts::{self, AccountEntry};
+use liquidlauncher_gui::commands::game_dir;
+use liquidlauncher_gui::options::Options;
+use liquidlauncher_gui::webview::show_msa_login_webview;
+use liquidlauncher_gui::AppState;
+use liquidlauncher_minecraft::auth::MinecraftAccount;
 use minecraft_auth::Error as AuthError;
 use serde_json::json;
 use tauri::{Emitter, State, Window};
 use tracing::{debug, error, info};
-
-use super::data_directory;
-use crate::gui::AppState;
-use liquidbounce::auth::accounts::{self, AccountEntry};
-use liquidbounce::auth::{shared, ClientAccountAuthenticator};
-use liquidbounce::client_api::{Client, UserInformation};
-use liquidlauncher_gui::options::Options;
-use liquidlauncher_gui::webview::show_msa_login_webview;
-use liquidlauncher_minecraft::auth::MinecraftAccount;
 
 /// The frontend offers to buy Minecraft for this error.
 const NO_MINECRAFT: &str = "no_minecraft";
 
 #[tauri::command]
 pub(crate) async fn list_accounts(options: Options) -> Result<Vec<AccountEntry>, String> {
-    let data = data_directory(&options).await?;
-    accounts::list(&data, options.start_options.minecraft_account.as_ref())
+    let game = game_dir(&options).await?;
+    accounts::list(game.data(), options.start_options.minecraft_account.as_ref())
         .await
         .map_err(error_text)
 }
@@ -51,7 +48,8 @@ pub(crate) async fn select_account(
     options: Options,
     id: String,
 ) -> Result<MinecraftAccount, String> {
-    accounts::select(&data_directory(&options).await?, &id)
+    let game = game_dir(&options).await?;
+    accounts::select(game.data(), &id)
         .await
         .map_err(error_text)
 }
@@ -147,7 +145,8 @@ pub(crate) async fn remove_account(
 ) -> Result<(), String> {
     ensure_client_stopped(&app_state)?;
 
-    accounts::remove(&data_directory(&options).await?, &id)
+    let game = game_dir(&options).await?;
+    accounts::remove(game.data(), &id)
         .await
         .map_err(error_text)
 }
@@ -166,80 +165,11 @@ async fn save(
     // A sign-in takes a while, the client may have been started since.
     ensure_client_stopped(app_state)?;
 
-    accounts::add(&data_directory(options).await?, &account)
+    let game = game_dir(options).await?;
+    accounts::add(game.data(), &account)
         .await
         .map_err(error_text)?;
     Ok(account)
-}
-
-fn error_text(error: Error) -> String {
-    match error.downcast_ref::<AuthError>() {
-        Some(AuthError::ProfileNotFound) => NO_MINECRAFT.to_string(),
-        _ => format!("{:#}", error),
-    }
-}
-
-#[tauri::command]
-pub(crate) async fn client_account(
-    client: Client,
-    options: Options,
-) -> Result<Option<UserInformation>, String> {
-    let data = data_directory(&options).await?;
-    let Some(mut account) = shared::read(&data)
-        .await
-        .map_err(|e| format!("unable to read client account: {:?}", e))?
-    else {
-        return Ok(None);
-    };
-
-    if account.is_expired() {
-        account = shared::renew(&data, account)
-            .await
-            .map_err(|e| format!("unable to update access token: {:?}", e))?;
-    }
-
-    client
-        .fetch_user(&account)
-        .await
-        .map(Some)
-        .map_err(|e| format!("unable to fetch user information: {:?}", e))
-}
-
-#[tauri::command]
-pub(crate) async fn client_account_authenticate(
-    client: Client,
-    options: Options,
-    app_state: tauri::State<'_, AppState>,
-) -> Result<UserInformation, String> {
-    ensure_client_stopped(&app_state)?;
-
-    let account = ClientAccountAuthenticator::start_auth(|uri| {
-        let _ = tauri_plugin_opener::open_url(uri, None::<&str>);
-    })
-    .await
-    .map_err(|e| format!("{}", e))?;
-
-    let user = client
-        .fetch_user(&account)
-        .await
-        .map_err(|e| format!("unable to fetch user information: {:?}", e))?;
-
-    shared::write(&data_directory(&options).await?, Some(&account))
-        .await
-        .map_err(|e| format!("unable to store client account: {:?}", e))?;
-    Ok(user)
-}
-
-#[tauri::command]
-pub(crate) async fn client_account_logout(
-    options: Options,
-    app_state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
-    ensure_client_stopped(&app_state)?;
-
-    shared::write(&data_directory(&options).await?, None)
-        .await
-        .map_err(|e| format!("unable to store client account: {:?}", e))
 }
 
 fn ensure_client_stopped(app_state: &AppState) -> Result<(), String> {
@@ -255,6 +185,13 @@ fn ensure_client_stopped(app_state: &AppState) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+fn error_text(error: Error) -> String {
+    match error.downcast_ref::<AuthError>() {
+        Some(AuthError::ProfileNotFound) => NO_MINECRAFT.to_string(),
+        _ => format!("{:#}", error),
+    }
 }
 
 #[tauri::command]

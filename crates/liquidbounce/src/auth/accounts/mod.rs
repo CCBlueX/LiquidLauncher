@@ -440,13 +440,14 @@ mod tests {
     async fn session_and_account_list_updates_are_independent() {
         let data = tempdir().unwrap();
         let data = data.path();
-        shared::write(data, None).await.unwrap();
-        let session = GameDir::new(data).client().join("account.json");
+        let game = GameDir::new(data);
+        shared::write(&game, None).await.unwrap();
+        let session = game.client().join("account.json");
         let before = fs::read(&session).unwrap();
         add(data, &offline("Steve")).await.unwrap();
         assert_eq!(fs::read(session).unwrap(), before);
         let before = fs::read(path(data)).unwrap();
-        shared::write(data, None).await.unwrap();
+        shared::write(&game, None).await.unwrap();
         assert_eq!(fs::read(path(data)).unwrap(), before);
         assert!(remove(data, "missing").await.is_err());
         assert_eq!(fs::read(path(data)).unwrap(), before);

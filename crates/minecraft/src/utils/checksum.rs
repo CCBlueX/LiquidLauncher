@@ -19,7 +19,7 @@
 
 use anyhow::Result;
 use sha1::{Digest, Sha1};
-use sha2::Sha256;
+use sha2::{Sha256, Sha512};
 use std::path::PathBuf;
 
 pub fn sha1sum(path: &PathBuf) -> Result<String> {
@@ -30,4 +30,8 @@ pub fn sha1sum(path: &PathBuf) -> Result<String> {
 /// Lowercase hex.
 pub fn sha256(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
+}
+
+pub fn sha512(bytes: &[u8]) -> String {
+    base16ct::lower::encode_string(&Sha512::digest(bytes))
 }

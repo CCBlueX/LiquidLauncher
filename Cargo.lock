@@ -2746,15 +2746,18 @@ name = "liquidlauncher-gui"
 version = "0.7.1"
 dependencies = [
  "anyhow",
+ "backon",
  "directories",
  "liquidbounce",
  "liquidlauncher-minecraft",
  "minecraft-auth",
  "os_info",
  "rand",
+ "reqwest",
  "serde",
  "serde_json",
  "tauri",
+ "tauri-plugin-opener",
  "tokio",
  "tracing",
  "window-vibrancy 0.9.0",

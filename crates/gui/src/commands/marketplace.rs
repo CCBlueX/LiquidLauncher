@@ -17,29 +17,28 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use anyhow::Context;
-use tauri::State;
-
-use super::{data_directory, failed, search_query};
+use anyhow::{Context, Error, Result as AnyResult};
 use liquidbounce::builds;
 use liquidbounce::client_api::Client;
-use crate::gui::AppState;
+use liquidbounce::game_dir::GameDir;
 use liquidbounce::marketplace::view::{self, Browse, Detail, Library, Remote, Selected};
 use liquidbounce::marketplace::{self, api, ItemType, SubscribedItem};
-use liquidlauncher_gui::options::Options;
-use liquidbounce::game_dir::GameDir;
+use tauri::State;
+
+use super::{failed, search_query};
+use crate::options::Options;
+use crate::AppState;
 
 /// Takes the options from the frontend, like `run_client`: Settings stores them only once it
 /// closes, so the stored ones may point at another data directory.
-async fn game_dir(options: &Options) -> anyhow::Result<GameDir> {
-    let data = data_directory(options).await.map_err(anyhow::Error::msg)?;
-    Ok(GameDir::new(data))
+async fn game_dir(options: &Options) -> AnyResult<GameDir> {
+    super::game_dir(options).await.map_err(Error::msg)
 }
 
 /// The installed add-ons, themes and scripts. Without `check` it reads the disk alone and returns at
 /// once.
 #[tauri::command]
-pub(crate) async fn get_marketplace_library(
+pub async fn get_marketplace_library(
     client: Client,
     options: Options,
     check: bool,
@@ -51,7 +50,10 @@ pub(crate) async fn get_marketplace_library(
             Err(error) => (None, Remote::Failed(format!("{error:#}"))),
         }
     } else {
-        (builds::kept(options.build_choice(), &app_state.build), Remote::Skip)
+        (
+            builds::kept(options.build_choice(), &app_state.build),
+            Remote::Skip,
+        )
     };
 
     let selected = Selected {
@@ -64,7 +66,7 @@ pub(crate) async fn get_marketplace_library(
 }
 
 #[tauri::command]
-pub(crate) async fn browse_marketplace(
+pub async fn browse_marketplace(
     client: Client,
     options: Options,
     item_type: ItemType,
@@ -81,7 +83,7 @@ pub(crate) async fn browse_marketplace(
 }
 
 #[tauri::command]
-pub(crate) async fn get_marketplace_item(
+pub async fn get_marketplace_item(
     client: Client,
     options: Options,
     item_id: u32,
@@ -98,7 +100,7 @@ pub(crate) async fn get_marketplace_item(
 /// Installs a theme or script at once, and an add-on in the revision that fits the selected build.
 /// While the game runs, all of them wait until it exits.
 #[tauri::command]
-pub(crate) async fn install_marketplace_item(
+pub async fn install_marketplace_item(
     client: Client,
     options: Options,
     item_id: u32,
@@ -130,7 +132,7 @@ pub(crate) async fn install_marketplace_item(
 }
 
 #[tauri::command]
-pub(crate) async fn remove_marketplace_item(options: Options, item_id: u32) -> Result<(), String> {
+pub async fn remove_marketplace_item(options: Options, item_id: u32) -> Result<(), String> {
     async { marketplace::remove(&game_dir(&options).await?, item_id).await }
         .await
         .map_err(failed("remove marketplace item"))

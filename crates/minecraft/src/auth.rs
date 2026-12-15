@@ -93,7 +93,17 @@ impl MinecraftAccount {
         Self::from_manager(manager).await
     }
 
+    /// Authenticate using an offline account
+    /// Generates UUID from following format: OfflinePlayer:<username>
+    /// Java/Kotlin equivalent: UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray())
+    ///
+    /// Explanation: [nameUUIDFromBytes] uses MD5 to generate a UUID from the input bytes.
+    /// The input bytes are the UTF-8 bytes of the string "OfflinePlayer:$name".
+    /// The UUID generated is a version 3 UUID, which is based on the MD5 hash of the input bytes.
+    ///
+    /// Returns a `MinecraftAccount::OfflineAccount` if successful
     pub fn auth_offline(username: String) -> Self {
+        // Return offline account
         MinecraftAccount::OfflineAccount {
             id: offline_uuid(&username),
             name: username,
@@ -166,4 +176,17 @@ impl MinecraftAccount {
 pub fn offline_uuid(username: &str) -> Uuid {
     let name = format!("OfflinePlayer:{username}");
     Builder::from_md5_bytes(md5::compute(name).into()).into_uuid()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offline_uuid;
+
+    #[test]
+    fn offline_uuid_matches_java() {
+        assert_eq!(
+            offline_uuid("Notch").to_string(),
+            "b50ad385-829d-3141-a216-7e7d7539ba7f"
+        );
+    }
 }

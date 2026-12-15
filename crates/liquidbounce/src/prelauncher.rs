@@ -20,8 +20,9 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use std::io::Cursor;
+use tempfile::NamedTempFile;
 use tokio::fs;
 use tracing::*;
 
@@ -37,7 +38,8 @@ use liquidlauncher_minecraft::progress::{
     get_max, get_progress, Label, ProgressReceiver, ProgressUpdate, ProgressUpdateSteps,
 };
 use liquidlauncher_minecraft::version::{VersionManifest, VersionProfile};
-use liquidlauncher_minecraft::utils::{download_file, download_request, get_maven_artifact_path, zip_entry};
+use liquidlauncher_minecraft::utils::{download_request, is_safe_filename, zip_entry};
+pub use crate::repository::{repository_jar, repository_url};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 
 use backon::{ExponentialBuilder, Retryable};
@@ -50,7 +52,7 @@ pub trait DownloadPage: Send + Sync + Sized {
 /// Prelaunching client
 ///
 pub async fn launch<D: DownloadPage + Clone + 'static>(
-    data_directory: &Path,
+    game: &GameDir,
     launch_manifest: LaunchManifest,
     client: &Client,
     client_account: &Option<ClientAccount>,
@@ -78,19 +80,8 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     let build = &launch_manifest.build;
     let subsystem = &launch_manifest.subsystem;
 
-    // Copy retrieve and copy mods from manifest
-    clear_mods(data_directory).await?;
-    retrieve_and_copy_mods(
-        data_directory,
-        &launch_manifest,
-        &launch_manifest.mods,
-        client,
-        client_account,
-        &launcher_data,
-    )
-    .await?;
-    retrieve_and_copy_mods(
-        data_directory,
+    setup_mods(
+        game,
         &launch_manifest,
         &additional_mods,
         client,
@@ -98,15 +89,6 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
         &launcher_data,
     )
     .await?;
-
-    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
-    // A failure here must not stop the game from starting.
-    #[cfg(feature = "marketplace")]
-    if let Err(error) =
-        marketplace::stage_addons(client, data_directory, build, &launcher_data).await
-    {
-        warn!("Failed to stage marketplace add-ons: {:?}", error);
-    }
 
     launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionProfile));
     let manifest_url = match subsystem {
@@ -175,8 +157,8 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
         ],
     );
     launcher::launch(
-        data_directory,
-        &GameDir::new(data_directory).path(),
+        game.data(),
+        &game.path(),
         JavaRequirement {
             major: launch_manifest.build.jre_version,
             preferred: launch_manifest.build.jre_distribution.as_ref(),
@@ -190,8 +172,48 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     Ok(())
 }
 
-pub async fn clear_mods(data: &Path) -> Result<()> {
-    let mods_path = GameDir::new(data).mods();
+pub async fn setup_mods<D: DownloadPage>(
+    game: &GameDir,
+    manifest: &LaunchManifest,
+    additional_mods: &[LoaderMod],
+    client: &Client,
+    client_account: &Option<ClientAccount>,
+    launcher_data: &LauncherData<D>,
+) -> Result<()> {
+    // Copy retrieve and copy mods from manifest
+    clear_mods(game).await?;
+    retrieve_and_copy_mods(
+        game,
+        manifest,
+        &manifest.mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
+    retrieve_and_copy_mods(
+        game,
+        manifest,
+        additional_mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
+
+    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
+    // A failure here must not stop the game from starting.
+    #[cfg(feature = "marketplace")]
+    if let Err(error) =
+        marketplace::stage_addons(client, game, &manifest.build, launcher_data).await
+    {
+        warn!("Failed to stage marketplace add-ons: {:?}", error);
+    }
+    Ok(())
+}
+
+pub async fn clear_mods(game: &GameDir) -> Result<()> {
+    let mods_path = game.mods();
 
     if !mods_path.exists() {
         return Ok(());
@@ -213,17 +235,18 @@ pub fn custom_mods_directory(data: &Path, branch: &str, mc_version: &str) -> Pat
 }
 
 pub async fn retrieve_and_copy_mods<D: DownloadPage>(
-    data: &Path,
+    game: &GameDir,
     manifest: &LaunchManifest,
-    mods: &Vec<LoaderMod>,
+    mods: &[LoaderMod],
     client: &Client,
     client_account: &Option<ClientAccount>,
     launcher_data: &LauncherData<D>,
 ) -> Result<()> {
+    let data = game.data();
     let mod_cache_path = data.join("mod_cache");
     let mod_custom_path =
         custom_mods_directory(data, &manifest.build.branch, &manifest.build.mc_version);
-    let mods_path = GameDir::new(data).mods();
+    let mods_path = game.mods();
 
     fs::create_dir_all(&mod_cache_path).await.with_context(|| {
         format!(
@@ -271,11 +294,28 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
             continue;
         }
 
+        let filename = format!("{}.jar", current_mod.name);
+        ensure!(is_safe_filename(&filename), "Invalid mod filename: {filename}");
         launcher_data.progress_update(ProgressUpdate::SetLabel(Label::DownloadingRecommendedMod {
             name: current_mod.name.clone(),
         }));
 
-        let current_mod_path = mod_cache_path.join(current_mod.source.get_path()?);
+        let current_mod_path = match &current_mod.source {
+            ModSource::Repository {
+                repository,
+                artifact,
+            } => {
+                repository_jar(data, manifest, repository, artifact, launcher_data, |a, b| {
+                    launcher_data.progress_update(ProgressUpdate::set_for_step(
+                        ProgressUpdateSteps::DownloadLiquidBounceMods,
+                        get_progress(mod_idx, a, b),
+                        max,
+                    ))
+                })
+                .await?
+            }
+            source => mod_cache_path.join(source.get_path()?),
+        };
 
         // Do we need to download the mod?
         if !current_mod_path.exists() {
@@ -336,33 +376,6 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                         retrieved_bytes
                     }
                 }
-                ModSource::Repository {
-                    repository,
-                    artifact,
-                } => {
-                    launcher_data.log(&format!("Downloading mod {} from {}", artifact, repository));
-                    let repository_url =
-                        manifest.repositories.get(repository).ok_or_else(|| {
-                            LauncherError::InvalidVersionProfile(format!(
-                                "There is no repository specified with the name {}",
-                                repository
-                            ))
-                        })?;
-
-                    let retrieved_bytes = download_file(
-                        &format!("{}{}", repository_url, get_maven_artifact_path(artifact)?),
-                        |a, b| {
-                            launcher_data.progress_update(ProgressUpdate::set_for_step(
-                                ProgressUpdateSteps::DownloadLiquidBounceMods,
-                                get_progress(mod_idx, a, b),
-                                max,
-                            ));
-                        },
-                    )
-                    .await?;
-
-                    retrieved_bytes
-                }
                 _ => bail!("unsupported mod source: {:?}", current_mod.source),
             };
 
@@ -372,12 +385,11 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
         }
 
         // Copy the mod.
-        fs::copy(
-            &current_mod_path,
-            mods_path.join(format!("{}.jar", current_mod.name)),
-        )
-        .await
-        .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
+        let staged = NamedTempFile::new_in(&mods_path)?.into_temp_path();
+        fs::copy(&current_mod_path, &staged)
+            .await
+            .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
+        staged.persist(mods_path.join(filename))?;
     }
 
     Ok(())
