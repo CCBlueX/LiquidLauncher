@@ -53,6 +53,10 @@
 
     const dispatch = createEventDispatcher();
 
+    function close() {
+        dispatch("hideClientLog");
+    }
+
     async function handleUploadSetting(e) {
         const log = messages.map(line => line.text).join("\n");
 
@@ -76,6 +80,11 @@
     }
 </script>
 
+<svelte:window on:keydown={event => {
+    if (event.key === "Escape" && !event.isComposing) close();
+}} />
+
+<button class="backdrop" aria-label={$_("common.close")} tabindex="-1" on:click={close}></button>
 <div class="log" transition:fly={{ y: -10, duration: 200 }}>
     <div class="header">
         <div class="title">{$_("log.title")}</div>
@@ -90,7 +99,7 @@
                 </label>
             {/each}
         </div>
-        <button class="button-hide" on:click={() => dispatch("hideClientLog")}>
+        <button class="button-hide" on:click={close}>
             <img class="icon" src="img/icon/icon-button-close.svg" alt={$_("common.close")}>
         </button>
     </div>
@@ -195,9 +204,55 @@
         outline: solid 1px #4677FF;
     }
 
+    .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 999;
+        background: transparent;
+        border: none;
+    }
+
     .button-hide {
         background-color: transparent;
         border: none;
         cursor: pointer;
+    }
+
+    @media (max-width: 860px) {
+        .log {
+            width: calc(100% - 40px);
+            height: calc(100% - 40px);
+            padding: 16px;
+        }
+
+        .header {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .filters {
+            grid-column: 1 / -1;
+            grid-row: 2;
+            margin: 0;
+            flex-wrap: wrap;
+        }
+
+        .search {
+            flex: 1 1 180px;
+            margin: 0;
+        }
+
+        .settings {
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+    }
+
+    @media (max-width: 600px) {
+        .search {
+            flex-basis: 100%;
+        }
     }
 </style>

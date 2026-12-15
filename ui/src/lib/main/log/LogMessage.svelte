@@ -59,6 +59,16 @@
         tab-size: 4;
     }
 
+    @media (max-width: 600px) {
+        .line {
+            grid-template-columns: 8ch 5ch minmax(0, 1fr);
+        }
+
+        .message {
+            grid-column: 1 / -1;
+        }
+    }
+
     .message.frame {
         color: rgba(255, 255, 255, 0.45);
         word-break: break-all;
