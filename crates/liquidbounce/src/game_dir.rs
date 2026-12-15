@@ -18,8 +18,10 @@
  */
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use tempfile::{tempdir_in, TempDir};
 use tokio::fs;
 
 use crate::client_api_target::CLIENT_EDITION;
@@ -29,6 +31,7 @@ use crate::client_api_target::CLIENT_EDITION;
 #[derive(Clone)]
 pub struct GameDir {
     data: PathBuf,
+    temporary_mods: Option<Arc<TempDir>>,
     path: PathBuf,
     client: PathBuf,
 }
@@ -38,12 +41,18 @@ impl GameDir {
         let data = data.as_ref().to_path_buf();
         let path = Self::root(&data).join(CLIENT_EDITION);
         let client = path.join("LiquidBounce");
-        Self { data, path, client }
+        Self {
+            data,
+            path,
+            client,
+            temporary_mods: None,
+        }
     }
 
     pub fn at(path: PathBuf, client: PathBuf) -> Self {
         Self {
             data: path.clone(),
+            temporary_mods: None,
             path,
             client,
         }
@@ -79,8 +88,18 @@ impl GameDir {
         self.path.clone()
     }
 
+    pub async fn with_temporary_mods(mut self) -> Result<Self> {
+        let path = self.path();
+        fs::create_dir_all(&path).await?;
+        self.temporary_mods = Some(Arc::new(tempdir_in(path)?));
+        Ok(self)
+    }
+
     pub fn mods(&self) -> PathBuf {
-        self.path().join("mods")
+        match &self.temporary_mods {
+            Some(dir) => dir.path().to_owned(),
+            None => self.path().join("mods"),
+        }
     }
 
     /// The LiquidBounce folder: configs, the client account, marketplace items.
@@ -103,6 +122,32 @@ impl GameDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn concurrent_builds_keep_separate_mods() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        let normal = GameDir::new(data.path());
+        let first = GameDir::new(data.path()).with_temporary_mods().await?;
+        let second = GameDir::new(data.path()).with_temporary_mods().await?;
+        let jar = first.mods().join("LiquidBounce.jar");
+        fs::write(&jar, b"first").await?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        options.share_mode(1);
+        let handle = options.open(&jar).await?;
+        #[cfg(windows)]
+        assert!(fs::write(&jar, b"overwrite").await.is_err());
+        fs::write(second.mods().join("LiquidBounce.jar"), b"second").await?;
+        assert_eq!(fs::read(&jar).await?, b"first");
+        assert_eq!(first.client(), normal.client());
+        assert!(!normal.mods().exists());
+        drop(handle);
+        drop(first);
+        assert!(!jar.exists());
+        assert!(second.mods().join("LiquidBounce.jar").exists());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn moves_the_game_directories_of_an_older_launcher() -> Result<()> {

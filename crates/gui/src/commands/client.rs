@@ -112,6 +112,10 @@ pub async fn load_client(
     }
     instance.lb_version = Some(build.lb_version.clone());
     instance.state = InstanceState::Attaching;
+    let game = game
+        .with_temporary_mods()
+        .await
+        .map_err(failed("prepare temporary mods"))?;
 
     let (runner, release_rx) = add_runner(&app_state.runner_instances, window, instance)?;
 
