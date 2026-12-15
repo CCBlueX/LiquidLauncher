@@ -22,7 +22,9 @@ use std::process::exit;
 use std::thread;
 
 use backon::{ExponentialBuilder, Retryable};
+use liquidbounce::builds;
 use liquidbounce::client_api::{BlogPost, Client, JavaVendor, LoaderMod, PaginatedResponse};
+use liquidbounce::fabric::{self, FabricConstraints, FabricLoaderVersion};
 use liquidbounce::instance::InstanceState;
 use liquidbounce::modrinth::{self, CustomMod};
 use liquidbounce::prelauncher;
@@ -37,6 +39,7 @@ use liquidlauncher_minecraft::launcher::{LauncherData, StartParameter};
 use liquidlauncher_minecraft::HTTP_CLIENT;
 use minecraft_auth::java::JavaAuthManager;
 use minecraft_auth::msa::constants::JAVA_TITLE_ID;
+use serde::Serialize;
 use tauri::{State, Window};
 use tokio::fs;
 use tokio::runtime::Builder;
@@ -44,6 +47,140 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::LAUNCHER_VERSION;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FabricVersionOptions {
+    pub recommended: Option<String>,
+    pub versions: Vec<FabricLoaderVersion>,
+}
+
+#[tauri::command]
+pub(crate) async fn get_fabric_versions(
+    client: Client,
+    options: Options,
+    app_state: State<'_, AppState>,
+) -> Result<FabricVersionOptions, String> {
+    let build = builds::selected(&client, options.build_choice(), &app_state.build)
+        .await
+        .map_err(failed("load selected build"))?;
+
+    if build.subsystem != "fabric" {
+        return Ok(FabricVersionOptions {
+            recommended: None,
+            versions: Vec::new(),
+        });
+    }
+
+    let (versions_res, recommended_mods_res) = tokio::join!(
+        fabric::fetch_loader_versions(&build.mc_version),
+        client.fetch_mods(&build.mc_version, &build.subsystem),
+    );
+    let versions = versions_res.map_err(failed("load Fabric loader versions"))?;
+
+    let data = options.start_options.data_directory();
+    let branch_options = options
+        .version_options
+        .options
+        .get(&build.branch)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut constraints = FabricConstraints::default();
+
+    let custom_dir = prelauncher::custom_mods_directory(&data, &build.branch, &build.mc_version);
+    if let Ok(mut entries) = fs::read_dir(&custom_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("jar") {
+                continue;
+            }
+            if !entry
+                .file_type()
+                .await
+                .map(|ft| ft.is_file())
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            if !branch_options
+                .custom_mod_states
+                .get(name)
+                .copied()
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            if let Ok(Some(jar_constraints)) = fabric::read_jar_constraints(&path).await {
+                constraints.merge(jar_constraints);
+            }
+        }
+    }
+
+    let mod_cache = data.join("mod_cache");
+
+    if let Some(installed) = branch_options.modrinth_mods.get(&build.mc_version) {
+        for installed_mod in installed {
+            if !branch_options
+                .custom_mod_states
+                .get(&installed_mod.slug)
+                .copied()
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            let rel = format!(
+                "maven/modrinth/{}/{}/{}-{}.jar",
+                installed_mod.project_id,
+                installed_mod.version_id,
+                installed_mod.project_id,
+                installed_mod.version_id
+            );
+            let path = mod_cache.join(rel);
+            if path.is_file() {
+                if let Ok(Some(jar_constraints)) = fabric::read_jar_constraints(&path).await {
+                    constraints.merge(jar_constraints);
+                }
+            }
+        }
+    }
+
+    if let Ok(recommended_mods) = recommended_mods_res {
+        for recommended_mod in recommended_mods {
+            let enabled = recommended_mod.required
+                || branch_options
+                    .mod_states
+                    .get(&recommended_mod.name)
+                    .copied()
+                    .unwrap_or(recommended_mod.enabled);
+            if !enabled {
+                continue;
+            }
+            if let Ok(rel) = recommended_mod.source.get_path() {
+                let path = mod_cache.join(rel);
+                if path.is_file() {
+                    if let Ok(Some(jar_constraints)) = fabric::read_jar_constraints(&path).await {
+                        constraints.merge(jar_constraints);
+                    }
+                }
+            }
+        }
+    }
+
+    let build_loader = &build.subsystem_specific_data.fabric_loader_version;
+    let recommended = fabric::resolve_fabric_loader(build_loader, &constraints, &versions)
+        .map(|v| v.version.clone())
+        .or_else(|| (!build_loader.is_empty()).then(|| build_loader.clone()));
+
+    Ok(FabricVersionOptions {
+        recommended,
+        versions,
+    })
+}
 
 #[tauri::command]
 pub(crate) async fn get_java_distributions(client: Client) -> Result<Vec<JavaVendor>, String> {
@@ -238,6 +375,13 @@ pub(crate) async fn run_client(
 
     let id = runner.id;
 
+    let fabric_loader_override = options
+        .version_options
+        .options
+        .get(&launch_manifest.build.branch)
+        .and_then(|b| b.fabric_loader_versions.get(&launch_manifest.build.mc_version))
+        .cloned();
+
     let parameters = StartParameter {
         launcher_name: "LiquidLauncher",
         launcher_version: LAUNCHER_VERSION,
@@ -282,6 +426,7 @@ pub(crate) async fn run_client(
                     &client_account,
                     parameters,
                     mods,
+                    fabric_loader_override,
                     launcher_data,
                 )
                 .await;

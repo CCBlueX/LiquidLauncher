@@ -87,7 +87,11 @@
       "logoutFailed": "Failed to logout properly. Please try again."
     },
     "client": {
-      "build": "Build"
+      "build": "Build",
+      "fabricLoader": "Fabric Loader",
+      "fabricLoaderRecommended": "Recommended",
+      "fabricLoaderRecommendedVersion": "Recommended ({version})",
+      "fabricLoaderVersionRecommended": "{version} (Recommended)"
     },
     "title": "Settings",
     "tabs": {
