@@ -183,7 +183,7 @@ pub(crate) async fn run_client(
     window: Window,
     app_state: tauri::State<'_, AppState>,
 ) -> Result<u32, String> {
-    let (data, game) = app_state.folders(&options).await?;
+    let (_, game) = app_state.folders(&options).await?;
 
     let minecraft_account = options
         .start_options
@@ -270,7 +270,7 @@ pub(crate) async fn run_client(
                 };
 
                 let launched = prelauncher::launch(
-                    &data,
+                    &game,
                     launch_manifest,
                     &client,
                     &client_account,

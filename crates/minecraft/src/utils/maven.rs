@@ -17,15 +17,31 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use crate::error::LauncherError;
-use anyhow::Result;
+use std::io::Cursor;
+
+use anyhow::{ensure, Result};
+use async_zip::base::read1::{seek::ZipArchiveReader, ZipOptions};
 use quick_xml::de::from_str;
 use serde::Deserialize;
+use tokio::io::BufReader;
+use tokio_util::compat::TokioAsyncReadCompatExt;
+
+use crate::error::LauncherError;
+use crate::utils::is_safe_filename;
 
 pub fn get_maven_artifact_path(artifact_id: &str) -> Result<String> {
-    let split = artifact_id.split(':').collect::<Vec<_>>();
+    let split = artifact_id.splitn(4, ':').collect::<Vec<_>>();
 
-    if split.len() != 3 {
+    if split.len() != 3
+        || split[0].len() > 255
+        || split[1].len() + split[2].len() + "-.jar.sha512".len() > 255
+        || !split[0].split('.').all(is_safe_filename)
+        || !split[1..].iter().all(|part| is_safe_filename(part))
+        || !split.iter().all(|part| {
+            part.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b))
+        })
+    {
         return Err(LauncherError::InvalidVersionProfile(format!(
             "Invalid artifact name: {}",
             artifact_id
@@ -62,19 +78,50 @@ pub fn maven_versions(metadata: &str) -> Result<Vec<String>> {
     Ok(metadata.versioning.versions.version)
 }
 
+pub async fn validate_jar(bytes: &[u8]) -> Result<()> {
+    let reader = BufReader::new(Cursor::new(bytes)).compat();
+    let archive = ZipArchiveReader::open_with_options(reader, ZipOptions::untrusted()).await?;
+    ensure!(
+        archive.cdrs().iter().any(
+            |entry| entry.insecure_file_name.as_str().is_some_and(|name| {
+                matches!(name, "META-INF/MANIFEST.MF" | "fabric.mod.json")
+                    || name.ends_with(".class")
+            })
+        ),
+        "Archive has no JAR metadata or classes"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn artifact_coordinates_use_the_repository_layout() -> Result<()> {
+    fn coordinates_stay_inside_the_repository() {
         assert_eq!(
-            get_maven_artifact_path("net.example:sample:1.0")?,
-            "net/example/sample/1.0/sample-1.0.jar"
+            get_maven_artifact_path("net.example:sample-mod:1.0+build.2").unwrap(),
+            "net/example/sample-mod/1.0+build.2/sample-mod-1.0+build.2.jar"
         );
-        assert!(get_maven_artifact_path("net.example:sample").is_err());
-        assert!(get_maven_artifact_path("net.example:sample:1.0:extra").is_err());
-        Ok(())
+        for artifact in [
+            "net.example:sample",
+            "net.example:sample:1.0:extra",
+            ":name:1",
+            "group::1",
+            "group:name:",
+            ".group:name:1",
+            "a..b:name:1",
+            "group:..:1",
+            "group:name:../1",
+            r"group:..\other:1",
+            "/tmp:name:1",
+            "group:name:1?query",
+            "group:name:1#hash",
+            "group:name:%2f",
+            "group:CON:1",
+        ] {
+            assert!(get_maven_artifact_path(artifact).is_err(), "{artifact}");
+        }
     }
 
     #[test]

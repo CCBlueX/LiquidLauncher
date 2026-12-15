@@ -28,19 +28,25 @@ use crate::client_api_target::CLIENT_EDITION;
 /// in it, whatever branch it was built from.
 #[derive(Clone)]
 pub struct GameDir {
+    data: PathBuf,
     path: PathBuf,
     client: PathBuf,
 }
 
 impl GameDir {
     pub fn new(data: impl AsRef<Path>) -> Self {
-        let path = Self::root(data.as_ref()).join(CLIENT_EDITION);
+        let data = data.as_ref().to_path_buf();
+        let path = Self::root(&data).join(CLIENT_EDITION);
         let client = path.join("LiquidBounce");
-        Self { path, client }
+        Self { data, path, client }
     }
 
     pub fn at(path: PathBuf, client: PathBuf) -> Self {
-        Self { path, client }
+        Self {
+            data: path.clone(),
+            path,
+            client,
+        }
     }
 
     /// Where the game directories of all editions are.
@@ -63,6 +69,10 @@ impl GameDir {
         moved
             .await
             .with_context(|| format!("Failed to move {} to {}", old.display(), new.display()))
+    }
+
+    pub fn data(&self) -> &Path {
+        &self.data
     }
 
     pub fn path(&self) -> PathBuf {

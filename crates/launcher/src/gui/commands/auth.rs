@@ -19,16 +19,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use liquidlauncher_gui::webview::show_msa_login_webview;
+use liquidlauncher_minecraft::auth::MinecraftAccount;
+use serde_json::json;
 use tauri::{Emitter, Window};
 use tracing::{debug, error, info};
 
-use liquidlauncher_gui::webview::show_msa_login_webview;
-use liquidlauncher_minecraft::auth::MinecraftAccount;
-
 #[tauri::command]
 pub(crate) async fn login_offline(username: &str) -> Result<MinecraftAccount, String> {
-    let account = MinecraftAccount::auth_offline(username.to_string()).await;
-    Ok(account)
+    Ok(MinecraftAccount::auth_offline(username.to_string()))
 }
 
 #[tauri::command]
@@ -40,15 +39,15 @@ pub(crate) async fn login_microsoft_device_code(window: Window) -> Result<Minecr
         );
         let _ = window.emit(
             "microsoft_device_code",
-            serde_json::json!({
+            json!({
                 "userCode": device_code.user_code,
                 "verificationUri": device_code.verification_uri,
                 "directVerificationUri": device_code.direct_verification_uri(),
             }),
         );
     })
-        .await
-        .map_err(|e| format!("{}", e))?;
+    .await
+    .map_err(|e| format!("{}", e))?;
 
     Ok(account)
 }
@@ -60,7 +59,7 @@ pub(crate) async fn login_microsoft_webview(window: Window) -> Result<MinecraftA
         show_msa_login_webview(&window, authorize_url).await
     })
     .await
-        .map_err(|e| format!("{}", e))?;
+    .map_err(|e| format!("{}", e))?;
 
     Ok(account)
 }

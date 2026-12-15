@@ -22,6 +22,7 @@ reqwest.workspace = true
 oauth2 = { git = "https://github.com/martijnberger/oauth2-rs.git", default-features = false, features = ["reqwest", "rustls"] }
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 futures = { version = "^0.3", optional = true }
 regex = { version = "1.7.0", optional = true }
 modloader = { workspace = true, optional = true }
@@ -32,6 +33,3 @@ path-absolutize = { workspace = true, optional = true }
 marketplace = ["dep:futures", "dep:regex"]
 modrinth = ["dep:futures"]
 attach = ["marketplace", "dep:modloader", "dep:semver", "dep:path-absolutize"]
-
-[dev-dependencies]
-tempfile.workspace = true

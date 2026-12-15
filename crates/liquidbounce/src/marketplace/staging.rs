@@ -46,7 +46,6 @@ pub(crate) const ADDON_PREFIX: &str = "liquidbounce-addon-";
 /// Called once `clear_mods` emptied that directory and the build's and the custom mods are back.
 pub async fn stage_addons(
     client: &Client,
-    data: &Path,
     game: &GameDir,
     build: &Build,
     progress: &impl ProgressReceiver,
@@ -71,6 +70,7 @@ pub async fn stage_addons(
 
     let mods = game.mods();
     fs::create_dir_all(&mods).await?;
+    let data = game.data();
     let mut remembered = read_staged(data).await;
     let unchanged = remembered.clone();
 

@@ -112,7 +112,6 @@ pub async fn load<D: DownloadPage + Clone + 'static>(
     }
 
     prelauncher::setup_mods(
-        data,
         game,
         manifest,
         additional_mods,

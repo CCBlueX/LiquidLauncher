@@ -25,7 +25,7 @@ use minecraft_auth::java::JavaAuthManager;
 use minecraft_auth::msa::MsaDeviceCode;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
+use uuid::{Builder, Uuid};
 
 use crate::HTTP_CLIENT;
 
@@ -93,23 +93,11 @@ impl MinecraftAccount {
     /// The UUID generated is a version 3 UUID, which is based on the MD5 hash of the input bytes.
     ///
     /// Returns a `MinecraftAccount::OfflineAccount` if successful
-    pub async fn auth_offline(username: String) -> Self {
-        // Generate UUID from "OfflinePlayer:$name"
-        let name_str = format!("OfflinePlayer:{}", username);
-        let bytes = name_str.as_bytes();
-        let mut md5: [u8; 16] = md5::compute(bytes).into();
-
-        md5[6] &= 0x0f; // clear version
-        md5[6] |= 0x30; // version 3
-        md5[8] &= 0x3f; // clear variant
-        md5[8] |= 0x80; // IETF variant
-
-        let uuid = Uuid::from_bytes(md5);
-
+    pub fn auth_offline(username: String) -> Self {
         // Return offline account
         MinecraftAccount::OfflineAccount {
+            id: offline_uuid(&username),
             name: username,
-            id: uuid,
         }
     }
 
@@ -148,5 +136,23 @@ impl MinecraftAccount {
             id: profile.id,
         })
     }
+}
 
+pub fn offline_uuid(username: &str) -> Uuid {
+    // Generate UUID from "OfflinePlayer:$name"
+    let name = format!("OfflinePlayer:{username}");
+    Builder::from_md5_bytes(md5::compute(name).into()).into_uuid()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offline_uuid;
+
+    #[test]
+    fn offline_uuid_matches_java() {
+        assert_eq!(
+            offline_uuid("Notch").to_string(),
+            "b50ad385-829d-3141-a216-7e7d7539ba7f"
+        );
+    }
 }
