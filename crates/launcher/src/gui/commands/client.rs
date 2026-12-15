@@ -253,6 +253,7 @@ pub(crate) async fn run_client(
         keep_launcher_open: options.launcher_options.keep_launcher_open,
         concurrent_downloads: options.launcher_options.concurrent_downloads,
         vanilla_integration: options.start_options.installation,
+        window_size: options.start_options.window_size,
         language,
     };
 

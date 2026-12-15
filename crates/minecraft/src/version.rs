@@ -249,11 +249,13 @@ impl ArgumentDeclaration {
     ) -> Result<()> {
         command_arguments.push(format!("-Xmx{}M", parameter.memory));
         command_arguments.push("-XX:+UnlockExperimentalVMOptions".to_string());
-        command_arguments.push("-XX:+UseG1GC".to_string());
-        command_arguments.push("-XX:G1NewSizePercent=20".to_string());
-        command_arguments.push("-XX:G1ReservePercent=20".to_string());
-        command_arguments.push("-XX:MaxGCPauseMillis=50".to_string());
-        command_arguments.push("-XX:G1HeapRegionSize=32M".to_string());
+        if !specifies_custom_gc(&parameter.jvm_args) {
+            command_arguments.push("-XX:+UseG1GC".to_string());
+            command_arguments.push("-XX:G1NewSizePercent=20".to_string());
+            command_arguments.push("-XX:G1ReservePercent=20".to_string());
+            command_arguments.push("-XX:MaxGCPauseMillis=50".to_string());
+            command_arguments.push("-XX:G1HeapRegionSize=32M".to_string());
+        }
 
         match self {
             ArgumentDeclaration::V14(_) => command_arguments.append(&mut vec![
@@ -323,6 +325,12 @@ impl ArgumentDeclaration {
 
         Ok(())
     }
+}
+
+fn specifies_custom_gc(jvm_args: &[String]) -> bool {
+    jvm_args.iter().any(|arg| {
+        (arg.starts_with("-XX:+Use") && arg.ends_with("GC")) || arg == "-XX:-UseG1GC"
+    })
 }
 
 #[derive(Deserialize)]
