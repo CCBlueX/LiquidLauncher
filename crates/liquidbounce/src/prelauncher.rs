@@ -249,43 +249,51 @@ async fn setup_fabric_mods<D: DownloadPage>(
 
     if !fabric_api_mods.is_empty() {
         let build_api_version = &build.subsystem_specific_data.fabric_api_version;
-        match fabric::fetch_api_versions(&build.mc_version).await {
-            Ok(available) => {
-                match fabric::resolve_fabric_api(build_api_version, &constraints, &available) {
-                    Some(resolved) => {
-                        info!(
-                            "Resolved Fabric API version {} (build default: {})",
-                            resolved.version_number, build_api_version
-                        );
-                        launcher_data
-                            .log(&format!("Using Fabric API {}", resolved.version_number));
-                        if resolved.version_number != *build_api_version
-                            && manifest.repositories.contains_key("modrinth")
-                        {
-                            for api_mod in &mut fabric_api_mods {
-                                api_mod.source = ModSource::Repository {
-                                    repository: "modrinth".to_owned(),
-                                    artifact: format!(
-                                        "maven.modrinth:P7dR8mSH:{}",
-                                        resolved.version_id
-                                    ),
-                                };
+        if !build_api_version.is_empty() && constraints.satisfies_api(build_api_version) {
+            info!(
+                "Keeping build default Fabric API {} (satisfies all mod constraints)",
+                build_api_version
+            );
+            launcher_data.log(&format!("Using Fabric API {}", build_api_version));
+        } else {
+            match fabric::fetch_api_versions(&build.mc_version).await {
+                Ok(available) => {
+                    match fabric::resolve_fabric_api(build_api_version, &constraints, &available) {
+                        Some(resolved) => {
+                            info!(
+                                "Resolved Fabric API version {} (build default: {})",
+                                resolved.version_number, build_api_version
+                            );
+                            launcher_data
+                                .log(&format!("Using Fabric API {}", resolved.version_number));
+                            if resolved.version_number != *build_api_version
+                                && manifest.repositories.contains_key("modrinth")
+                            {
+                                for api_mod in &mut fabric_api_mods {
+                                    api_mod.source = ModSource::Repository {
+                                        repository: "modrinth".to_owned(),
+                                        artifact: format!(
+                                            "maven.modrinth:P7dR8mSH:{}",
+                                            resolved.version_id
+                                        ),
+                                    };
+                                }
                             }
                         }
-                    }
-                    None => {
-                        warn!(
-                            "No compatible Fabric API version found for MC {} (build default: {}); keeping default",
-                            build.mc_version, build_api_version
-                        );
+                        None => {
+                            warn!(
+                                "No compatible Fabric API version found for MC {} (build default: {}); keeping default",
+                                build.mc_version, build_api_version
+                            );
+                        }
                     }
                 }
-            }
-            Err(err) => {
-                warn!(
-                    "Failed to fetch Fabric API versions for MC {}: {:?}; keeping build default {}",
-                    build.mc_version, err, build_api_version
-                );
+                Err(err) => {
+                    warn!(
+                        "Failed to fetch Fabric API versions for MC {}: {:?}; keeping build default {}",
+                        build.mc_version, err, build_api_version
+                    );
+                }
             }
         }
 
