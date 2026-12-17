@@ -27,6 +27,7 @@ use tokio::fs;
 use tracing::*;
 
 use crate::client_api::{Client, LaunchManifest, LoaderMod, LoaderSubsystem, ModSource};
+use crate::fabric;
 #[cfg(feature = "marketplace")]
 use crate::marketplace;
 use crate::auth::ClientAccount;
@@ -58,6 +59,7 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     client_account: &Option<ClientAccount>,
     mut launching_parameter: StartParameter,
     additional_mods: Vec<LoaderMod>,
+    fabric_loader_override: Option<String>,
     launcher_data: LauncherData<D>,
 ) -> Result<()> {
     // Starts the speed meter, kills it when the launch is completed.
@@ -80,25 +82,38 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     let build = &launch_manifest.build;
     let subsystem = &launch_manifest.subsystem;
 
-    setup_mods(
-        game,
-        &launch_manifest,
-        &additional_mods,
-        client,
-        client_account,
-        &launcher_data,
-    )
-    .await?;
-
-    launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionProfile));
     let manifest_url = match subsystem {
-        LoaderSubsystem::Fabric { manifest, .. } => manifest
-            .replace("{MINECRAFT_VERSION}", &build.mc_version)
-            .replace(
-                "{FABRIC_LOADER_VERSION}",
-                &build.subsystem_specific_data.fabric_loader_version,
-            ),
-        LoaderSubsystem::Forge { manifest, .. } => manifest.clone(),
+        LoaderSubsystem::Fabric { manifest, .. } => {
+            let chosen_loader = setup_fabric_mods(
+                game,
+                &launch_manifest,
+                &additional_mods,
+                fabric_loader_override,
+                client,
+                client_account,
+                &launcher_data,
+            )
+            .await?;
+
+            launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionProfile));
+            manifest
+                .replace("{MINECRAFT_VERSION}", &build.mc_version)
+                .replace("{FABRIC_LOADER_VERSION}", &chosen_loader)
+        }
+        LoaderSubsystem::Forge { manifest, .. } => {
+            setup_mods(
+                game,
+                &launch_manifest,
+                &additional_mods,
+                client,
+                client_account,
+                &launcher_data,
+            )
+            .await?;
+
+            launcher_data.progress_update(ProgressUpdate::SetLabel(Label::LoadingVersionProfile));
+            manifest.clone()
+        }
     };
     let mut version = (|| async { VersionProfile::load(&manifest_url).await })
         .retry(ExponentialBuilder::default())
@@ -170,6 +185,181 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     )
     .await?;
     Ok(())
+}
+
+fn is_fabric_api_mod(loader_mod: &LoaderMod) -> bool {
+    if loader_mod.name == "Fabric API" {
+        return true;
+    }
+    match &loader_mod.source {
+        ModSource::Repository { artifact, .. } => {
+            artifact.starts_with("maven.modrinth:fabric-api:")
+                || artifact.starts_with("maven.modrinth:P7dR8mSH:")
+        }
+        _ => false,
+    }
+}
+
+async fn setup_fabric_mods<D: DownloadPage>(
+    game: &GameDir,
+    manifest: &LaunchManifest,
+    additional_mods: &[LoaderMod],
+    fabric_loader_override: Option<String>,
+    client: &Client,
+    client_account: &Option<ClientAccount>,
+    launcher_data: &LauncherData<D>,
+) -> Result<String> {
+    let build = &manifest.build;
+    let (mut fabric_api_mods, other_mods): (Vec<LoaderMod>, Vec<LoaderMod>) = manifest
+        .mods
+        .iter()
+        .cloned()
+        .partition(is_fabric_api_mod);
+
+    clear_mods(game).await?;
+    retrieve_and_copy_mods(
+        game,
+        manifest,
+        &other_mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
+    retrieve_and_copy_mods(
+        game,
+        manifest,
+        additional_mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
+
+    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
+    // A failure here must not stop the game from starting.
+    #[cfg(feature = "marketplace")]
+    if let Err(error) =
+        marketplace::stage_addons(client, game, build, launcher_data).await
+    {
+        warn!("Failed to stage marketplace add-ons: {:?}", error);
+    }
+
+    let mut constraints = fabric::read_dir_constraints(&game.mods()).await;
+
+    if !fabric_api_mods.is_empty() {
+        let build_api_version = &build.subsystem_specific_data.fabric_api_version;
+        match fabric::fetch_api_versions(&build.mc_version).await {
+            Ok(available) => {
+                match fabric::resolve_fabric_api(build_api_version, &constraints, &available) {
+                    Some(resolved) => {
+                        info!(
+                            "Resolved Fabric API version {} (build default: {})",
+                            resolved.version_number, build_api_version
+                        );
+                        launcher_data
+                            .log(&format!("Using Fabric API {}", resolved.version_number));
+                        if resolved.version_number != *build_api_version
+                            && manifest.repositories.contains_key("modrinth")
+                        {
+                            for api_mod in &mut fabric_api_mods {
+                                api_mod.source = ModSource::Repository {
+                                    repository: "modrinth".to_owned(),
+                                    artifact: format!(
+                                        "maven.modrinth:P7dR8mSH:{}",
+                                        resolved.version_id
+                                    ),
+                                };
+                            }
+                        }
+                    }
+                    None => {
+                        warn!(
+                            "No compatible Fabric API version found for MC {} (build default: {}); keeping default",
+                            build.mc_version, build_api_version
+                        );
+                    }
+                }
+            }
+            Err(err) => {
+                warn!(
+                    "Failed to fetch Fabric API versions for MC {}: {:?}; keeping build default {}",
+                    build.mc_version, err, build_api_version
+                );
+            }
+        }
+
+        retrieve_and_copy_mods(
+            game,
+            manifest,
+            &fabric_api_mods,
+            client,
+            client_account,
+            launcher_data,
+        )
+        .await?;
+
+        for api_mod in &fabric_api_mods {
+            if !api_mod.required && !api_mod.enabled {
+                continue;
+            }
+            let jar_path = game.mods().join(format!("{}.jar", api_mod.name));
+            match fabric::read_jar_constraints(&jar_path).await {
+                Ok(Some(api_constraints)) => constraints.merge(api_constraints),
+                Ok(None) => {}
+                Err(err) => {
+                    warn!(
+                        "Failed to read fabric.mod.json from {}: {:?}",
+                        jar_path.display(),
+                        err
+                    );
+                }
+            }
+        }
+    }
+
+    let build_loader_version = &build.subsystem_specific_data.fabric_loader_version;
+    let chosen_loader = match fabric_loader_override.filter(|v| !v.trim().is_empty()) {
+        Some(override_version) => {
+            info!("Using overridden Fabric Loader version {}", override_version);
+            launcher_data.log(&format!(
+                "Using Fabric Loader {} (override)",
+                override_version
+            ));
+            override_version
+        }
+        None => match fabric::fetch_loader_versions(&build.mc_version).await {
+            Ok(available) => {
+                match fabric::resolve_fabric_loader(build_loader_version, &constraints, &available)
+                {
+                    Some(resolved) => {
+                        info!(
+                            "Resolved Fabric Loader version {} (build default: {})",
+                            resolved.version, build_loader_version
+                        );
+                        launcher_data.log(&format!("Using Fabric Loader {}", resolved.version));
+                        resolved.version.clone()
+                    }
+                    None => {
+                        warn!(
+                            "No compatible stable Fabric Loader version found for MC {} (build default: {}); keeping default",
+                            build.mc_version, build_loader_version
+                        );
+                        build_loader_version.clone()
+                    }
+                }
+            }
+            Err(err) => {
+                warn!(
+                    "Failed to fetch Fabric Loader versions for MC {}: {:?}; keeping build default {}",
+                    build.mc_version, err, build_loader_version
+                );
+                build_loader_version.clone()
+            }
+        },
+    };
+
+    Ok(chosen_loader)
 }
 
 pub async fn setup_mods<D: DownloadPage>(
