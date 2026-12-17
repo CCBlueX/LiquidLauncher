@@ -482,15 +482,6 @@ pub fn copy_dir_all(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> io::Result<
     Ok(())
 }
 
-const LEGACY_G1GC_ARGS: &[&str] = &[
-    "-XX:+UnlockExperimentalVMOptions",
-    "-XX:+UseG1GC",
-    "-XX:G1NewSizePercent=20",
-    "-XX:G1ReservePercent=20",
-    "-XX:MaxGCPauseMillis=50",
-    "-XX:G1HeapRegionSize=32M",
-];
-
 fn is_gc_flag(arg: &str) -> bool {
     (arg.starts_with("-XX:+Use") || arg.starts_with("-XX:-Use")) && arg.ends_with("GC")
 }
@@ -504,9 +495,22 @@ fn default_jvm_args(java_major: u32, memory_mb: u64, custom_args: &[String]) -> 
 
     if !custom_args.iter().any(|arg| is_gc_flag(arg)) {
         if java_major >= 25 {
+            // Generational ZGC keeps GC pauses sub-millisecond to avoid frame stutters
+            // and matches the official Minecraft 26.1+ launcher default on Java 25+.
             args.push("-XX:+UseZGC".to_string());
         } else {
-            args.extend(LEGACY_G1GC_ARGS.iter().map(|arg| (*arg).to_string()));
+            args.extend(
+                [
+                    "-XX:+UnlockExperimentalVMOptions",
+                    "-XX:+UseG1GC",
+                    "-XX:G1NewSizePercent=20",
+                    "-XX:G1ReservePercent=20",
+                    "-XX:MaxGCPauseMillis=50",
+                    "-XX:G1HeapRegionSize=32M",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            );
         }
     }
 
