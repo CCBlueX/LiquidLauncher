@@ -22,6 +22,7 @@ pub mod auth;
 pub mod builds;
 pub mod client_api;
 pub mod client_api_target;
+pub mod fabric;
 pub mod game_dir;
 pub mod instance;
 #[cfg(feature = "marketplace")]

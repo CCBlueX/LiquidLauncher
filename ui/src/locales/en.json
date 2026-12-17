@@ -79,6 +79,8 @@
       "customJvmPath": "Custom JVM Path",
       "customJvmPlaceholder": "Select Java wrapper location",
       "customJvmWindowTitle": "Select custom Java wrapper",
+      "jvmArgs": "Custom JVM Arguments",
+      "jvmArgsPlaceholder": "e.g. -XX:+UseZGC -Dfoo=bar",
       "dataLocation": "Data Location",
       "dataLocationWindowTitle": "Select custom data directory",
       "memory": "Memory",
@@ -92,7 +94,11 @@
       "logoutFailed": "Failed to logout properly. Please try again."
     },
     "client": {
-      "build": "Build"
+      "build": "Build",
+      "fabricLoader": "Fabric Loader",
+      "fabricLoaderRecommended": "Recommended",
+      "fabricLoaderRecommendedVersion": "Recommended ({version})",
+      "fabricLoaderVersionRecommended": "{version} (Recommended)"
     },
     "title": "Settings",
     "tabs": {
@@ -109,7 +115,10 @@
       "linkWorlds": "Link worlds ({count, number})",
       "linkResourcePacks": "Link resource packs ({count, number})",
       "linkShaderPacks": "Link shader packs ({count, number})",
-      "notFound": "No Minecraft vanilla installation found."
+      "notFound": "No Minecraft vanilla installation found.",
+      "customWindowSize": "Custom Window Size",
+      "windowWidth": "Width",
+      "windowHeight": "Height"
     },
     "premium": {
       "skipAds": "Skip Advertisements",

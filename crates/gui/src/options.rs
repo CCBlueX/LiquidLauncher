@@ -28,7 +28,7 @@ use liquidlauncher_minecraft::java::DistributionSelection;
 use crate::LAUNCHER_DIRECTORY;
 use liquidbounce::auth::ClientAccount;
 use liquidlauncher_minecraft::auth::MinecraftAccount;
-use liquidlauncher_minecraft::launcher::MinecraftInstallationOptions;
+use liquidlauncher_minecraft::launcher::{MinecraftInstallationOptions, WindowSize};
 use anyhow::Result;
 use rand::distr::{Alphanumeric, SampleString};
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,8 @@ pub struct StartOptions {
     pub memory: u64,
     #[serde(rename = "installation", default)]
     pub installation: MinecraftInstallationOptions,
+    #[serde(rename = "windowSize", default)]
+    pub window_size: Option<WindowSize>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,6 +107,9 @@ pub struct BranchOptions {
     /// By Minecraft version.
     #[serde(rename = "modrinthMods", default)]
     pub modrinth_mods: HashMap<String, Vec<ModrinthMod>>,
+    /// By Minecraft version; absent means automatic/recommended.
+    #[serde(rename = "fabricLoaderVersions", default)]
+    pub fabric_loader_versions: HashMap<String, String>,
 }
 
 impl Options {
@@ -151,6 +156,7 @@ impl Default for StartOptions {
             jvm_args: None,
             memory: 4096,
             installation: MinecraftInstallationOptions::default(),
+            window_size: None,
         }
     }
 }

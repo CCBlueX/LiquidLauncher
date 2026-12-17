@@ -6,6 +6,7 @@
     import { _, locale } from "svelte-i18n";
     import { shortDate } from "../../../i18n.js";
     import SettingWrapper from "../../settings/SettingWrapper.svelte";
+    import SelectSetting from "../../settings/SelectSetting.svelte";
     import IconButtonSetting from "../../settings/IconButtonSetting.svelte";
     import ButtonSetting from "../../settings/ButtonSetting.svelte";
     import ItemRow from "../../settings/ItemRow.svelte";
@@ -81,6 +82,85 @@
         load();
     }
 
+    let fabricVersions = null;
+    let fabricRequest = 0;
+    let fabricMcVersion = null;
+    let selectedFabricLoader = null;
+
+    $: currentBuild = versionState.currentBuild;
+    $: isFabric = currentBuild?.subsystem === "fabric";
+
+    $: {
+        const targetMc = isFabric ? currentBuild.mcVersion : null;
+        if (targetMc !== fabricMcVersion) {
+            fabricMcVersion = targetMc;
+            fabricVersions = null;
+            if (targetMc) {
+                loadFabricVersions();
+            }
+        }
+    }
+
+    $: if (isFabric) {
+        selectedFabricLoader =
+            options.version.options[currentBuild.branch]?.fabricLoaderVersions?.[currentBuild.mcVersion] ?? null;
+    } else {
+        selectedFabricLoader = null;
+    }
+
+    $: fabricLoaderItems = (() => {
+        const recommended = fabricVersions?.recommended ?? null;
+        const listed = fabricVersions?.versions ?? [];
+        const items = [
+            {
+                value: null,
+                text: recommended
+                    ? $_("settings.client.fabricLoaderRecommendedVersion", { values: { version: recommended } })
+                    : $_("settings.client.fabricLoaderRecommended")
+            }
+        ];
+        const seen = new Set();
+        for (const entry of listed) {
+            seen.add(entry.version);
+            items.push({
+                value: entry.version,
+                text: entry.version === recommended
+                    ? $_("settings.client.fabricLoaderVersionRecommended", { values: { version: entry.version } })
+                    : entry.version
+            });
+        }
+        if (selectedFabricLoader && !seen.has(selectedFabricLoader)) {
+            items.push({ value: selectedFabricLoader, text: selectedFabricLoader });
+        }
+        return items;
+    })();
+
+    async function loadFabricVersions() {
+        const current = ++fabricRequest;
+        try {
+            const loaded = await invoke("get_fabric_versions", { client, options });
+            if (current !== fabricRequest) return;
+            fabricVersions = loaded;
+        } catch (e) {
+            console.error("Failed to load Fabric loader versions:", e);
+        }
+    }
+
+    function saveFabricLoader() {
+        if (!isFabric) return;
+        const branch = options.version.options[currentBuild.branch] ??= {
+            modStates: {},
+            customModStates: {}
+        };
+        branch.fabricLoaderVersions ??= {};
+        if (selectedFabricLoader) {
+            branch.fabricLoaderVersions[currentBuild.mcVersion] = selectedFabricLoader;
+        } else {
+            delete branch.fabricLoaderVersions[currentBuild.mcVersion];
+        }
+        options.store();
+    }
+
     async function act(row, command, args) {
         busy = row.id;
         try {
@@ -148,6 +228,15 @@
                 <ButtonSetting small text={$_("common.tryAgain")} on:click={load} />
             </Message>
         </SettingWrapper>
+    {/if}
+
+    {#if isFabric}
+        <SelectSetting
+            title={$_("settings.client.fabricLoader")}
+            items={fabricLoaderItems}
+            bind:value={selectedFabricLoader}
+            on:change={saveFabricLoader}
+        />
     {/if}
 
     <Mods {client} {options} {versionState} on:browse={() => show({ name: "modrinth" })} on:updateMods on:updateModStates />
