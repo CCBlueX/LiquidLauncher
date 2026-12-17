@@ -25,7 +25,6 @@ use std::{
     str::FromStr,
 };
 
-use crate::launcher::StartParameter;
 use crate::progress::{Label, ProgressReceiver, ProgressUpdate};
 use crate::utils::{get_maven_artifact_path, sha1sum};
 use crate::{
@@ -244,34 +243,26 @@ impl ArgumentDeclaration {
     pub fn add_jvm_args_to_vec(
         &self,
         command_arguments: &mut Vec<String>,
-        parameter: &StartParameter,
         features: &HashSet<String>,
     ) -> Result<()> {
-        command_arguments.push(format!("-Xmx{}M", parameter.memory));
-        command_arguments.push("-XX:+UnlockExperimentalVMOptions".to_string());
-        command_arguments.push("-XX:+UseG1GC".to_string());
-        command_arguments.push("-XX:G1NewSizePercent=20".to_string());
-        command_arguments.push("-XX:G1ReservePercent=20".to_string());
-        command_arguments.push("-XX:MaxGCPauseMillis=50".to_string());
-        command_arguments.push("-XX:G1HeapRegionSize=32M".to_string());
-
         match self {
-            ArgumentDeclaration::V14(_) => command_arguments.append(&mut vec![
-                "-Djava.library.path=${natives_directory}".to_string(),
-                "-cp".to_string(),
-                "${classpath}".to_string(),
-            ]),
+            ArgumentDeclaration::V14(_) => command_arguments.extend(
+                [
+                    "-Djava.library.path=${natives_directory}",
+                    "-cp",
+                    "${classpath}",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            ),
             ArgumentDeclaration::V21(decl) => {
-                ArgumentDeclaration::check_rules_and_add(
-                    command_arguments,
-                    &decl.arguments.jvm,
-                    features,
-                )?;
+                Self::check_rules_and_add(command_arguments, &decl.arguments.jvm, features)?;
             }
         }
 
         Ok(())
     }
+
     pub fn add_game_args_to_vec(
         &self,
         command_arguments: &mut Vec<String>,
@@ -287,16 +278,12 @@ impl ArgumentDeclaration {
                                 "no game arguments specified".to_string(),
                             )
                         })?
-                        .split(" ")
-                        .map(ToOwned::to_owned),
+                        .split(' ')
+                        .map(str::to_owned),
                 );
             }
             ArgumentDeclaration::V21(decl) => {
-                ArgumentDeclaration::check_rules_and_add(
-                    command_arguments,
-                    &decl.arguments.game,
-                    features,
-                )?;
+                Self::check_rules_and_add(command_arguments, &decl.arguments.game, features)?;
             }
         }
 
@@ -305,19 +292,19 @@ impl ArgumentDeclaration {
 
     fn check_rules_and_add(
         command_arguments: &mut Vec<String>,
-        args: &Vec<Argument>,
+        args: &[Argument],
         features: &HashSet<String>,
     ) -> Result<()> {
         for argument in args {
             if let Some(rules) = &argument.rules {
-                if !crate::rule_interpreter::check_condition(rules, &features)? {
+                if !crate::rule_interpreter::check_condition(rules, features)? {
                     continue;
                 }
             }
 
             match &argument.value {
                 ArgumentValue::SINGLE(value) => command_arguments.push(value.to_owned()),
-                ArgumentValue::VEC(vec) => command_arguments.append(&mut vec.clone()),
+                ArgumentValue::VEC(vec) => command_arguments.extend(vec.iter().cloned()),
             };
         }
 

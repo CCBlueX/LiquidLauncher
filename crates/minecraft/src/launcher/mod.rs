@@ -222,16 +222,16 @@ pub async fn launch<D: Send + Sync>(
     .await
     .context("Failed to setup assets")?;
 
-    let mut command_arguments = Vec::new();
+    let mut command_arguments = default_jvm_args(
+        java.major,
+        launching_parameter.memory,
+        &launching_parameter.jvm_args,
+    );
 
-    // JVM Args
-    version_profile.arguments.add_jvm_args_to_vec(
-        &mut command_arguments,
-        &launching_parameter,
-        &features,
-    )?;
+    version_profile
+        .arguments
+        .add_jvm_args_to_vec(&mut command_arguments, &features)?;
 
-    // Custom Arguments
     command_arguments.extend(launching_parameter.jvm_args.iter().cloned());
 
     // Main class
@@ -480,4 +480,100 @@ pub fn copy_dir_all(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> io::Result<
         }
     }
     Ok(())
+}
+
+fn is_gc_flag(arg: &str) -> bool {
+    (arg.starts_with("-XX:+Use") || arg.starts_with("-XX:-Use")) && arg.ends_with("GC")
+}
+
+fn default_jvm_args(java_major: u32, memory_mb: u64, custom_args: &[String]) -> Vec<String> {
+    let mut args = Vec::new();
+
+    if !custom_args.iter().any(|arg| arg.starts_with("-Xmx")) {
+        args.push(format!("-Xmx{memory_mb}M"));
+    }
+
+    if !custom_args.iter().any(|arg| is_gc_flag(arg)) {
+        if java_major >= 25 {
+            // Generational ZGC keeps GC pauses sub-millisecond to avoid frame stutters
+            // and matches the official Minecraft 26.1+ launcher default on Java 25+.
+            args.push("-XX:+UseZGC".to_string());
+        } else {
+            args.extend(
+                [
+                    "-XX:+UnlockExperimentalVMOptions",
+                    "-XX:+UseG1GC",
+                    "-XX:G1NewSizePercent=20",
+                    "-XX:G1ReservePercent=20",
+                    "-XX:MaxGCPauseMillis=50",
+                    "-XX:G1HeapRegionSize=32M",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            );
+        }
+    }
+
+    if java_major >= 25
+        && cfg!(target_pointer_width = "64")
+        && !custom_args.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "-XX:+UseCompactObjectHeaders" | "-XX:-UseCompactObjectHeaders"
+            )
+        })
+    {
+        args.push("-XX:+UseCompactObjectHeaders".to_string());
+    }
+
+    args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java_25_uses_zgc_and_compact_object_headers() {
+        let args = default_jvm_args(25, 4096, &[]);
+        assert!(args.contains(&"-Xmx4096M".to_string()));
+        assert!(args.contains(&"-XX:+UseZGC".to_string()));
+        assert!(!args.contains(&"-XX:+UseG1GC".to_string()));
+        if cfg!(target_pointer_width = "64") {
+            assert!(args.contains(&"-XX:+UseCompactObjectHeaders".to_string()));
+        }
+    }
+
+    #[test]
+    fn java_below_25_uses_g1gc() {
+        let args = default_jvm_args(21, 4096, &[]);
+        assert_eq!(
+            args,
+            vec![
+                "-Xmx4096M",
+                "-XX:+UnlockExperimentalVMOptions",
+                "-XX:+UseG1GC",
+                "-XX:G1NewSizePercent=20",
+                "-XX:G1ReservePercent=20",
+                "-XX:MaxGCPauseMillis=50",
+                "-XX:G1HeapRegionSize=32M",
+            ]
+        );
+    }
+
+    #[test]
+    fn custom_gc_heap_and_header_flags_override_defaults() {
+        let custom = vec![
+            "-Xmx8G".to_string(),
+            "-XX:+UseG1GC".to_string(),
+            "-XX:-UseCompactObjectHeaders".to_string(),
+        ];
+        assert!(default_jvm_args(25, 4096, &custom).is_empty());
+
+        let custom_legacy = vec!["-XX:+UseShenandoahGC".to_string()];
+        assert_eq!(
+            default_jvm_args(21, 2048, &custom_legacy),
+            vec!["-Xmx2048M"]
+        );
+    }
 }
