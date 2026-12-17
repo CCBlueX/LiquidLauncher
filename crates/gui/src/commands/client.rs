@@ -19,6 +19,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Result as AnyResult;
 use liquidbounce::client_api::Build;
@@ -27,7 +28,7 @@ use liquidbounce::instance::{Instance, InstanceState};
 use liquidbounce::marketplace::{game_exited, game_started};
 use liquidlauncher_minecraft::launcher::LauncherData;
 use liquidlauncher_minecraft::log::{Level, LogLine};
-use liquidlauncher_minecraft::progress::ProgressUpdate;
+use liquidlauncher_minecraft::progress::{Label, ProgressUpdate};
 use serde_json::json;
 use tauri::{State, Window};
 use tokio::sync::oneshot;
@@ -97,12 +98,12 @@ pub fn add_runner(
         },
     );
 
-    let runner = Runner {
+    let runner = Runner::new(
         id,
         // A shared mutex for the window object.
-        window: Arc::new(Mutex::new(window)),
-        instances: instances.clone(),
-    };
+        Arc::new(Mutex::new(window)),
+        instances.clone(),
+    );
     drop(runners);
     game_started();
     Ok((runner, terminated))
@@ -135,11 +136,28 @@ fn handle_stderr(runner: &Runner, data: &[u8]) -> AnyResult<()> {
     output(runner, LogLine::parse(line))
 }
 
-fn handle_progress(runner: &Runner, progress_update: ProgressUpdate) -> AnyResult<()> {
-    runner.emit("progress-update", &progress_update)?;
+const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(50);
 
-    if let ProgressUpdate::SetLabel(label) = progress_update {
-        handle_log(runner, &label.to_string())?;
+fn handle_progress(runner: &Runner, progress_update: ProgressUpdate) -> AnyResult<()> {
+    match &progress_update {
+        ProgressUpdate::SetProgress(_) => {
+            if runner.should_emit_progress(PROGRESS_EMIT_INTERVAL) {
+                runner.emit("progress-update", &progress_update)?;
+            }
+        }
+        ProgressUpdate::SetLabel(Label::DownloadingAsset { .. }) => {
+            if runner.should_emit_asset_label(PROGRESS_EMIT_INTERVAL) {
+                runner.emit("progress-update", &progress_update)?;
+            }
+        }
+        ProgressUpdate::SetLabel(label) => {
+            runner.reset_progress_throttle();
+            runner.emit("progress-update", &progress_update)?;
+            handle_log(runner, &label.to_string())?;
+        }
+        ProgressUpdate::SetMax(_) | ProgressUpdate::SetDownloadSpeed(_) => {
+            runner.emit("progress-update", &progress_update)?;
+        }
     }
     Ok(())
 }

@@ -281,9 +281,20 @@
         await runClient();
     }
 
+    let logFlushScheduled = false;
+    function scheduleLogFlush() {
+        if (logFlushScheduled) return;
+        logFlushScheduled = true;
+        requestAnimationFrame(() => {
+            logFlushScheduled = false;
+            logs = logs;
+        });
+    }
+
     listen("process-output", (event) => {
         const { id, line } = event.payload;
-        logs[id] = [...(logs[id] ?? []), line];
+        (logs[id] ??= []).push(line);
+        scheduleLogFlush();
     });
 
     listen("progress-update", (event) => {
