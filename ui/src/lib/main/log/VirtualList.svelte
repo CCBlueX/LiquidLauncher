@@ -26,8 +26,10 @@
 	// whenever `items` changes, invalidate the current heightmap
 	$: if (mounted) refresh(items, viewport_height, itemHeight);
 	async function refresh(items, viewport_height, itemHeight) {
+		if (!viewport || !viewport_height) return;
 		const { scrollTop } = viewport;
 		await tick(); // wait until the DOM is up to date
+		if (!viewport || !viewport_height) return;
 		let content_height = top - scrollTop;
 		let i = start;
 		while (content_height < viewport_height && i < items.length) {
@@ -36,6 +38,7 @@
 				end = i + 1;
 				await tick(); // render the newly visible row
 				row = rows[i - start];
+				if (!row) break;
 			}
 			const row_height = height_map[i] = itemHeight || row.offsetHeight;
 			content_height += row_height;
@@ -43,7 +46,7 @@
 		}
 		end = i;
 		const remaining = items.length - end;
-		average_height = (top + content_height) / end;
+		average_height = end > 0 ? (top + content_height) / end : (itemHeight || 20);
 		bottom = remaining * average_height;
 		height_map.length = items.length;
 
@@ -56,6 +59,7 @@
         }
 	}
 	async function handle_scroll() {
+		if (!viewport || !items.length || !average_height) return;
 		const { scrollTop } = viewport;
 		const old_start = start;
 		for (let v = 0; v < rows.length; v += 1) {
@@ -80,7 +84,7 @@
 		}
 		end = i;
 		const remaining = items.length - end;
-		average_height = y / end;
+		average_height = end > 0 ? y / end : average_height;
 		while (i < items.length) height_map[i++] = average_height;
 		bottom = remaining * average_height;
 		// prevent jumping if we scrolled up into unknown territory

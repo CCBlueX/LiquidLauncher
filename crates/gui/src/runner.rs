@@ -18,6 +18,7 @@
  */
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use serde::Serialize;
@@ -36,14 +37,51 @@ pub struct RunnerInstance {
 
 pub type RunnerInstances = Arc<Mutex<BTreeMap<u32, RunnerInstance>>>;
 
+#[derive(Default)]
+struct ProgressThrottle {
+    progress: Option<Instant>,
+    asset_label: Option<Instant>,
+}
+
 #[derive(Clone)]
 pub struct Runner {
     pub id: u32,
     pub window: ShareableWindow,
     pub instances: RunnerInstances,
+    throttle: Arc<Mutex<ProgressThrottle>>,
 }
 
 impl Runner {
+    pub fn new(id: u32, window: ShareableWindow, instances: RunnerInstances) -> Self {
+        Self {
+            id,
+            window,
+            instances,
+            throttle: Arc::new(Mutex::new(ProgressThrottle::default())),
+        }
+    }
+
+    pub fn should_emit_progress(&self, min_interval: Duration) -> bool {
+        Self::allow(&mut self.throttle.lock().unwrap().progress, min_interval)
+    }
+
+    pub fn should_emit_asset_label(&self, min_interval: Duration) -> bool {
+        Self::allow(&mut self.throttle.lock().unwrap().asset_label, min_interval)
+    }
+
+    pub fn reset_progress_throttle(&self) {
+        *self.throttle.lock().unwrap() = ProgressThrottle::default();
+    }
+
+    fn allow(last: &mut Option<Instant>, min_interval: Duration) -> bool {
+        let now = Instant::now();
+        if last.is_some_and(|prev| now.duration_since(prev) < min_interval) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+
     pub fn emit(&self, event: &str, payload: impl Serialize + Clone) -> Result<()> {
         self.window
             .lock()
