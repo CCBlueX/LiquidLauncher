@@ -56,6 +56,7 @@ pub fn gui_main() {
             request_build,
             request_build_page,
             get_java_distributions,
+            get_fabric_versions,
             request_mods,
             run_client,
             list_instances,

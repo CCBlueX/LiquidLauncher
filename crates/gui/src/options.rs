@@ -107,6 +107,9 @@ pub struct BranchOptions {
     /// By Minecraft version.
     #[serde(rename = "modrinthMods", default)]
     pub modrinth_mods: HashMap<String, Vec<ModrinthMod>>,
+    /// By Minecraft version; absent means automatic/recommended.
+    #[serde(rename = "fabricLoaderVersions", default)]
+    pub fabric_loader_versions: HashMap<String, String>,
 }
 
 impl Options {
