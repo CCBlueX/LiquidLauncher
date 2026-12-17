@@ -187,6 +187,29 @@ pub async fn launch<D: DownloadPage + Clone + 'static>(
     Ok(())
 }
 
+fn merge_mods(manifest_mods: &[LoaderMod], additional_mods: &[LoaderMod]) -> Vec<LoaderMod> {
+    let mut merged = Vec::with_capacity(manifest_mods.len() + additional_mods.len());
+
+    for manifest_mod in manifest_mods {
+        if !manifest_mod.required && additional_mods.iter().any(|m| m.name == manifest_mod.name) {
+            continue;
+        }
+        merged.push(manifest_mod.clone());
+    }
+
+    for additional_mod in additional_mods {
+        if manifest_mods
+            .iter()
+            .any(|m| m.required && m.name == additional_mod.name)
+        {
+            continue;
+        }
+        merged.push(additional_mod.clone());
+    }
+
+    merged
+}
+
 fn is_fabric_api_mod(loader_mod: &LoaderMod) -> bool {
     if loader_mod.name == "Fabric API" {
         return true;
@@ -210,26 +233,16 @@ async fn setup_fabric_mods<D: DownloadPage>(
     launcher_data: &LauncherData<D>,
 ) -> Result<String> {
     let build = &manifest.build;
-    let (mut fabric_api_mods, other_mods): (Vec<LoaderMod>, Vec<LoaderMod>) = manifest
-        .mods
-        .iter()
-        .cloned()
-        .partition(is_fabric_api_mod);
+    let (mut fabric_api_mods, other_mods): (Vec<LoaderMod>, Vec<LoaderMod>) =
+        merge_mods(&manifest.mods, additional_mods)
+            .into_iter()
+            .partition(is_fabric_api_mod);
 
     clear_mods(game).await?;
     retrieve_and_copy_mods(
         game,
         manifest,
         &other_mods,
-        client,
-        client_account,
-        launcher_data,
-    )
-    .await?;
-    retrieve_and_copy_mods(
-        game,
-        manifest,
-        additional_mods,
         client,
         client_account,
         launcher_data,
@@ -378,21 +391,12 @@ pub async fn setup_mods<D: DownloadPage>(
     client_account: &Option<ClientAccount>,
     launcher_data: &LauncherData<D>,
 ) -> Result<()> {
-    // Copy retrieve and copy mods from manifest
+    let mods = merge_mods(&manifest.mods, additional_mods);
     clear_mods(game).await?;
     retrieve_and_copy_mods(
         game,
         manifest,
-        &manifest.mods,
-        client,
-        client_account,
-        launcher_data,
-    )
-    .await?;
-    retrieve_and_copy_mods(
-        game,
-        manifest,
-        additional_mods,
+        &mods,
         client,
         client_account,
         launcher_data,
@@ -591,4 +595,74 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo_mod(name: &str, required: bool, enabled: bool) -> LoaderMod {
+        LoaderMod {
+            name: name.to_owned(),
+            required,
+            enabled,
+            source: ModSource::Repository {
+                repository: "modrinth".to_owned(),
+                artifact: format!("maven.modrinth:{name}:1.0.0"),
+            },
+        }
+    }
+
+    #[test]
+    fn merge_mods_respects_user_toggles_and_deduplicates_required() {
+        let manifest = vec![
+            repo_mod("LiquidBounce", true, true),
+            repo_mod("CEF-patch", true, true),
+            repo_mod("ExploitPreventer", false, true),
+            repo_mod("Sodium", false, true),
+            repo_mod("Baritone", false, false),
+        ];
+        let additional = vec![
+            repo_mod("CEF-patch", true, false),
+            repo_mod("ExploitPreventer", false, false),
+            repo_mod("Sodium", false, true),
+            repo_mod("Baritone", false, true),
+            LoaderMod {
+                name: "Custom".to_owned(),
+                required: false,
+                enabled: true,
+                source: ModSource::Local {
+                    file_name: "custom.jar".to_owned(),
+                },
+            },
+        ];
+
+        let active: Vec<String> = merge_mods(&manifest, &additional)
+            .into_iter()
+            .filter(|m| m.required || m.enabled)
+            .map(|m| m.name)
+            .collect();
+
+        assert_eq!(
+            active,
+            vec!["LiquidBounce", "CEF-patch", "Sodium", "Baritone", "Custom"]
+        );
+    }
+
+    #[test]
+    fn merge_mods_keeps_manifest_defaults_when_additional_is_empty() {
+        let manifest = vec![
+            repo_mod("LiquidBounce", true, true),
+            repo_mod("ExploitPreventer", false, true),
+            repo_mod("Baritone", false, false),
+        ];
+
+        let active: Vec<String> = merge_mods(&manifest, &[])
+            .into_iter()
+            .filter(|m| m.required || m.enabled)
+            .map(|m| m.name)
+            .collect();
+
+        assert_eq!(active, vec!["LiquidBounce", "ExploitPreventer"]);
+    }
 }
