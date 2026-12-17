@@ -13,6 +13,10 @@ use tokio::{
 };
 use tracing::debug;
 
+#[cfg(feature = "accounts")]
+pub mod accounts;
+#[cfg(feature = "accounts")]
+mod auth_manager;
 pub mod shared;
 
 const OAUTH_CLIENT_ID: &str = "J2hzqzCxch8hfOPRFNINOZV5Ma4X4BFdZpMjAVEW";

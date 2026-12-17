@@ -243,6 +243,28 @@
     "microsoftFailed": "Microsoft authentication failed.\n\n{error}\n\nShould you be unable to resolve this issue, please use the offline login option and attempt to log in through the client's inbuilt account manager."
   },
   "account": {
+    "add": "Add account",
+    "switch": "Switch account",
+    "search": "Search accounts",
+    "remove": "Remove {name}",
+    "locked": "Close LiquidBounce to add or remove accounts.",
+    "confirmRemove": "Remove {name}? It disappears from LiquidBounce's account manager too.",
+    "removeFailed": "Failed to remove account.\n\n{error}",
+    "switchFailed": "Failed to switch account.\n\n{error}",
+    "session": "Session",
+    "signIn": "Sign in to play",
+    "browser": "Confirm the sign-in in your browser.",
+    "enterCode": "No page opened? Enter the code at",
+    "missingGame": "This account does not own Minecraft: Java Edition.",
+    "buyGame": "Buy Minecraft",
+    "another": "Use another account",
+    "owner": "Use the Microsoft account that owns Minecraft: Java Edition.",
+    "withMicrosoft": "Sign in with Microsoft",
+    "withBrowser": "Sign in with browser",
+    "offlineHint": "Plays on servers that do not verify accounts.",
+    "random": "Random username",
+    "sessionHint": "Takes a Minecraft access token or a Microsoft refresh token.",
+    "token": "Token",
     "offline": "Offline"
   },
   "launch": {

@@ -17,21 +17,68 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use std::env;
 use std::sync::{Arc, Mutex};
 
+use anyhow::Error;
+use liquidbounce::auth::accounts::{self, AccountEntry};
+use liquidlauncher_gui::commands::game_dir;
+use liquidlauncher_gui::options::Options;
 use liquidlauncher_gui::webview::show_msa_login_webview;
+use liquidlauncher_gui::AppState;
 use liquidlauncher_minecraft::auth::MinecraftAccount;
+use minecraft_auth::Error as AuthError;
 use serde_json::json;
-use tauri::{Emitter, Window};
+use tauri::{Emitter, State, Window};
 use tracing::{debug, error, info};
 
+/// The frontend offers to buy Minecraft for this error.
+const NO_MINECRAFT: &str = "no_minecraft";
+
 #[tauri::command]
-pub(crate) async fn login_offline(username: &str) -> Result<MinecraftAccount, String> {
-    Ok(MinecraftAccount::auth_offline(username.to_string()))
+pub(crate) async fn list_accounts(options: Options) -> Result<Vec<AccountEntry>, String> {
+    let game = game_dir(&options).await?;
+    accounts::list(game.data(), options.start_options.minecraft_account.as_ref())
+        .await
+        .map_err(error_text)
 }
 
 #[tauri::command]
-pub(crate) async fn login_microsoft_device_code(window: Window) -> Result<MinecraftAccount, String> {
+pub(crate) async fn select_account(
+    options: Options,
+    id: String,
+) -> Result<MinecraftAccount, String> {
+    let game = game_dir(&options).await?;
+    accounts::select(game.data(), &id)
+        .await
+        .map_err(error_text)
+}
+
+#[tauri::command]
+pub(crate) async fn add_microsoft_webview(
+    window: Window,
+    options: Options,
+    app_state: State<'_, AppState>,
+) -> Result<MinecraftAccount, String> {
+    ensure_client_stopped(&app_state)?;
+
+    let window = Arc::new(Mutex::new(window));
+    let account = MinecraftAccount::auth_msa_webview(|url| async move {
+        show_msa_login_webview(&window, url).await
+    })
+    .await
+    .map_err(error_text)?;
+    save(&app_state, &options, account).await
+}
+
+#[tauri::command]
+pub(crate) async fn add_microsoft_device_code(
+    window: Window,
+    options: Options,
+    app_state: State<'_, AppState>,
+) -> Result<MinecraftAccount, String> {
+    ensure_client_stopped(&app_state)?;
+
     let account = MinecraftAccount::auth_msa_device_code(|device_code| {
         debug!(
             "enter code {} at {} to sign-in",
@@ -47,21 +94,104 @@ pub(crate) async fn login_microsoft_device_code(window: Window) -> Result<Minecr
         );
     })
     .await
-    .map_err(|e| format!("{}", e))?;
-
-    Ok(account)
+    .map_err(error_text)?;
+    save(&app_state, &options, account).await
 }
 
 #[tauri::command]
-pub(crate) async fn login_microsoft_webview(window: Window) -> Result<MinecraftAccount, String> {
-    let window = Arc::new(Mutex::new(window));
-    let account = MinecraftAccount::auth_msa_webview(|authorize_url| async move {
-        show_msa_login_webview(&window, authorize_url).await
-    })
-    .await
-    .map_err(|e| format!("{}", e))?;
+pub(crate) async fn add_offline(
+    options: Options,
+    username: String,
+    app_state: State<'_, AppState>,
+) -> Result<MinecraftAccount, String> {
+    let username = username.trim();
+    let is_name = username
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+    if !is_name || !(1..=16).contains(&username.len()) {
+        return Err("A username has 1 to 16 letters, digits and underscores.".to_string());
+    }
 
+    let account = MinecraftAccount::auth_offline(username.to_string());
+    save(&app_state, &options, account).await
+}
+
+#[tauri::command]
+pub(crate) async fn add_session(
+    options: Options,
+    token: String,
+    app_state: State<'_, AppState>,
+) -> Result<MinecraftAccount, String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Enter a token.".to_string());
+    }
+
+    // LiquidBounce's session login takes a Microsoft refresh token the same way.
+    let account = if token.starts_with("M.") {
+        MinecraftAccount::auth_msa_refresh_token(token).await
+    } else {
+        MinecraftAccount::auth_session(token.to_string()).await
+    }
+    .map_err(error_text)?;
+    save(&app_state, &options, account).await
+}
+
+#[tauri::command]
+pub(crate) async fn remove_account(
+    options: Options,
+    id: String,
+    app_state: State<'_, AppState>,
+) -> Result<(), String> {
+    ensure_client_stopped(&app_state)?;
+
+    let game = game_dir(&options).await?;
+    accounts::remove(game.data(), &id)
+        .await
+        .map_err(error_text)
+}
+
+/// `LIQUIDLAUNCHER_ALLOW_OFFLINE=0` leaves Offline out of the login screen.
+#[tauri::command]
+pub(crate) fn offline_login_allowed() -> bool {
+    env::var("LIQUIDLAUNCHER_ALLOW_OFFLINE").map_or(true, |value| value != "0")
+}
+
+async fn save(
+    app_state: &AppState,
+    options: &Options,
+    account: MinecraftAccount,
+) -> Result<MinecraftAccount, String> {
+    // A sign-in takes a while, the client may have been started since.
+    ensure_client_stopped(app_state)?;
+
+    let game = game_dir(options).await?;
+    accounts::add(game.data(), &account)
+        .await
+        .map_err(error_text)?;
     Ok(account)
+}
+
+fn ensure_client_stopped(app_state: &AppState) -> Result<(), String> {
+    let running = !app_state
+        .runner_instances
+        .lock()
+        .map_err(|e| format!("unable to lock runner instances: {:?}", e))?
+        .is_empty();
+
+    if running {
+        return Err(
+            "close LiquidBounce first, it would overwrite the account when it exits".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn error_text(error: Error) -> String {
+    match error.downcast_ref::<AuthError>() {
+        Some(AuthError::ProfileNotFound) => NO_MINECRAFT.to_string(),
+        _ => format!("{:#}", error),
+    }
 }
 
 #[tauri::command]
@@ -80,10 +210,19 @@ pub(crate) async fn refresh(account_data: MinecraftAccount) -> Result<MinecraftA
     Ok(account)
 }
 
-#[tauri::command]
-pub(crate) async fn logout(account_data: MinecraftAccount) -> Result<(), String> {
-    account_data
-        .logout()
-        .await
-        .map_err(|e| format!("unable to logout: {:?}", e))
+#[cfg(test)]
+mod tests {
+    use super::{error_text, AuthError, Error};
+
+    #[test]
+    fn sign_in_errors_keep_the_purchase_prompt_distinct() {
+        assert_eq!(
+            error_text(Error::new(AuthError::ProfileNotFound)),
+            "no_minecraft"
+        );
+        assert_eq!(
+            error_text(Error::msg("unavailable").context("login")),
+            "login: unavailable"
+        );
+    }
 }

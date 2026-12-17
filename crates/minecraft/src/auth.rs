@@ -19,15 +19,17 @@
 
 use std::future::Future;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 
-use minecraft_auth::java::JavaAuthManager;
+use minecraft_auth::java::{JavaAuthManager, MinecraftProfile};
 use minecraft_auth::msa::MsaDeviceCode;
-use reqwest::Url;
+use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use uuid::{Builder, Uuid};
 
 use crate::HTTP_CLIENT;
+
+const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -45,6 +47,13 @@ pub enum MinecraftAccount {
         name: String,
         #[serde(alias = "uuid")]
         id: Uuid,
+    },
+    /// A Minecraft access token without a Microsoft sign-in behind it.
+    #[serde(rename = "Session")]
+    SessionAccount {
+        name: String,
+        id: Uuid,
+        token: String,
     },
 }
 
@@ -101,6 +110,35 @@ impl MinecraftAccount {
         }
     }
 
+    pub async fn auth_msa_refresh_token(refresh_token: &str) -> Result<Self> {
+        let manager = JavaAuthManager::builder(HTTP_CLIENT.clone())
+            .login_refresh_token(refresh_token)
+            .await?;
+
+        Self::from_manager(manager).await
+    }
+
+    pub async fn auth_session(token: String) -> Result<Self> {
+        let response = HTTP_CLIENT
+            .get(PROFILE_URL)
+            .bearer_auth(&token)
+            .send()
+            .await?;
+
+        match response.status() {
+            StatusCode::NOT_FOUND => return Err(minecraft_auth::Error::ProfileNotFound.into()),
+            StatusCode::UNAUTHORIZED => bail!("This token is invalid or expired."),
+            _ => {}
+        }
+
+        let profile: MinecraftProfile = response.error_for_status()?.json().await?;
+        Ok(MinecraftAccount::SessionAccount {
+            name: profile.name,
+            id: profile.id,
+            token,
+        })
+    }
+
     /// Refresh the access token if necessary
     pub async fn refresh(self) -> Result<MinecraftAccount> {
         match self {
@@ -109,19 +147,15 @@ impl MinecraftAccount {
                 Self::from_manager(manager).await
             }
             offline @ MinecraftAccount::OfflineAccount { .. } => Ok(offline),
+            session @ MinecraftAccount::SessionAccount { .. } => Ok(session),
         }
-    }
-
-    /// Log out the account
-    pub async fn logout(&self) -> Result<()> {
-        // todo: invalidate session
-        Ok(())
     }
 
     pub fn get_username(&self) -> &str {
         match self {
             MinecraftAccount::MsaAccount { name, .. } => name,
             MinecraftAccount::OfflineAccount { name, .. } => name,
+            MinecraftAccount::SessionAccount { name, .. } => name,
         }
     }
 
@@ -138,8 +172,8 @@ impl MinecraftAccount {
     }
 }
 
+/// Same as Java's `UUID.nameUUIDFromBytes("OfflinePlayer:<name>")`.
 pub fn offline_uuid(username: &str) -> Uuid {
-    // Generate UUID from "OfflinePlayer:$name"
     let name = format!("OfflinePlayer:{username}");
     Builder::from_md5_bytes(md5::compute(name).into()).into_uuid()
 }

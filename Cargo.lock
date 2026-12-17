@@ -2694,10 +2694,13 @@ dependencies = [
  "anyhow",
  "async_zip",
  "backon",
+ "base64 0.22.1",
  "chrono",
  "futures",
  "liquidlauncher-minecraft",
+ "minecraft-auth",
  "oauth2",
+ "p256",
  "regex",
  "reqwest",
  "semver",
@@ -2706,6 +2709,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
