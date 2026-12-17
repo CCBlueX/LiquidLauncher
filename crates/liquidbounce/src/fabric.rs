@@ -223,14 +223,28 @@ pub async fn fetch_api_versions(mc_version: &str) -> Result<Vec<FabricApiVersion
     Ok(versions)
 }
 
-/// Picks the newest compatible Fabric API version from `available` (preferring `release`
-/// versions) that satisfies `constraints` and is `>= build_api_version`.
+/// Resolves a compatible Fabric API version from `available`.
+///
+/// When `build_api_version` already satisfies `constraints`, it is kept (if present in `available`)
+/// so mods that mixin into Fabric API internals are not broken by newer releases. Otherwise, picks
+/// the newest compatible version (preferring `release` versions) that is `>= build_api_version`.
 pub fn resolve_fabric_api<'a>(
     build_api_version: &str,
     constraints: &FabricConstraints,
     available: &'a [FabricApiVersion],
 ) -> Option<&'a FabricApiVersion> {
     let min_version = parse_fabric_version(build_api_version);
+
+    if let Some(min) = &min_version {
+        if constraints.satisfies_api(build_api_version) {
+            if let Some(current) = available.iter().find(|v| {
+                parse_fabric_version(&v.version_number)
+                    .is_some_and(|parsed| parsed.cmp_precedence(min) == Ordering::Equal)
+            }) {
+                return Some(current);
+            }
+        }
+    }
 
     let pick = |releases_only: bool| -> Option<&'a FabricApiVersion> {
         available
@@ -490,6 +504,25 @@ mod tests {
         let resolved = resolve_fabric_api("0.165.0+26.3", &constraints, &available).unwrap();
         assert_eq!(resolved.version_id, "v3");
         assert_eq!(resolved.version_number, "0.170.0+26.3");
+    }
+
+    #[test]
+    fn keeps_build_fabric_api_when_constraints_already_satisfied() {
+        let json = br#"{
+            "id": "exploitpreventer",
+            "breaks": {
+                "fabric-api": "<0.160.5+26.3"
+            }
+        }"#;
+        let constraints = parse_mod_json(json).unwrap();
+        let available = vec![
+            api_ver("v1", "0.165.0+26.3", "release"),
+            api_ver("v2", "0.169.4+26.3", "release"),
+        ];
+
+        let resolved = resolve_fabric_api("0.165.0+26.3", &constraints, &available).unwrap();
+        assert_eq!(resolved.version_id, "v1");
+        assert_eq!(resolved.version_number, "0.165.0+26.3");
     }
 
     #[test]
