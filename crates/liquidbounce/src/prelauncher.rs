@@ -18,12 +18,13 @@
  */
 
 use std::future::Future;
+use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context, Result};
-use std::io::Cursor;
 use tempfile::NamedTempFile;
 use tokio::fs;
+use tokio::io::AsyncReadExt;
 use tracing::*;
 
 use crate::client_api::{Client, LaunchManifest, LoaderMod, LoaderSubsystem, ModSource};
@@ -486,8 +487,7 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                 continue;
             }
 
-            // Copy the mod.
-            fs::copy(path, mods_path.join(file_name))
+            copy_if_changed(&path, &mods_path.join(file_name))
                 .await
                 .with_context(|| format!("Failed to copy custom mod {}", current_mod.name))?;
             launcher_data.progress_update(ProgressUpdate::SetLabel(Label::CopiedCustomMod {
@@ -586,14 +586,63 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                 .with_context(|| format!("Failed to write mod {}", current_mod.name))?;
         }
 
-        // Copy the mod.
-        let staged = NamedTempFile::new_in(&mods_path)?.into_temp_path();
-        fs::copy(&current_mod_path, &staged)
+        copy_if_changed(&current_mod_path, &mods_path.join(filename))
             .await
             .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
-        staged.persist(mods_path.join(filename))?;
     }
 
+    Ok(())
+}
+
+pub(crate) async fn files_equal(a: &Path, b: &Path) -> io::Result<bool> {
+    let (meta_a, meta_b) = match (fs::metadata(a).await, fs::metadata(b).await) {
+        (Ok(a), Ok(b)) if a.is_file() && b.is_file() => (a, b),
+        _ => return Ok(false),
+    };
+    if meta_a.len() != meta_b.len() {
+        return Ok(false);
+    }
+
+    let mut file_a = fs::File::open(a).await?;
+    let mut file_b = fs::File::open(b).await?;
+    let mut buf_a = vec![0u8; 64 * 1024];
+    let mut buf_b = vec![0u8; 64 * 1024];
+
+    loop {
+        let n = read_chunk(&mut file_a, &mut buf_a).await?;
+        let m = read_chunk(&mut file_b, &mut buf_b).await?;
+        if n != m || buf_a[..n] != buf_b[..m] {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+async fn read_chunk(file: &mut fs::File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        let n = file.read(&mut buf[filled..]).await?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+    }
+    Ok(filled)
+}
+
+async fn copy_if_changed(src: &Path, dest: &Path) -> Result<()> {
+    if files_equal(src, dest).await.unwrap_or(false) {
+        return Ok(());
+    }
+
+    let parent = dest
+        .parent()
+        .context("Mod destination path has no parent directory")?;
+    let staged = NamedTempFile::new_in(parent)?.into_temp_path();
+    fs::copy(src, &staged).await?;
+    staged.persist(dest)?;
     Ok(())
 }
 
@@ -664,5 +713,65 @@ mod tests {
             .collect();
 
         assert_eq!(active, vec!["LiquidBounce", "ExploitPreventer"]);
+    }
+
+    #[tokio::test]
+    async fn copy_if_changed_skips_identical_and_updates_when_different() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let src = dir.path().join("source.jar");
+        let dest_dir = dir.path().join("mods");
+        fs::create_dir_all(&dest_dir).await?;
+        let dest = dest_dir.join("LiquidBounce.jar");
+
+        let payload = vec![0xAB; 128 * 1024 + 17];
+        fs::write(&src, &payload).await?;
+
+        copy_if_changed(&src, &dest).await?;
+        assert_eq!(fs::read(&dest).await?, payload);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            // Block creating/renaming temp files in `mods/` to prove identical files skip persist.
+            fs::set_permissions(&dest_dir, std::fs::Permissions::from_mode(0o555)).await?;
+            let skip_result = copy_if_changed(&src, &dest).await;
+            fs::set_permissions(&dest_dir, std::fs::Permissions::from_mode(0o755)).await?;
+            skip_result?;
+        }
+
+        let updated = vec![0xCD; 128 * 1024 + 17];
+        fs::write(&src, &updated).await?;
+        copy_if_changed(&src, &dest).await?;
+        assert_eq!(fs::read(&dest).await?, updated);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn copy_if_changed_allows_identical_open_jar_on_windows() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir()?;
+        let src = dir.path().join("source.jar");
+        let dest = dir.path().join("LiquidBounce.jar");
+        fs::write(&src, b"jar-v1").await?;
+        fs::write(&dest, b"jar-v1").await?;
+
+        // Match HotSpot's FILE_SHARE_READ | FILE_SHARE_WRITE share mode (without FILE_SHARE_DELETE).
+        let open_jar = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(&dest)?;
+
+        copy_if_changed(&src, &dest).await?;
+
+        fs::write(&src, b"jar-v2").await?;
+        assert!(copy_if_changed(&src, &dest).await.is_err());
+
+        drop(open_jar);
+        copy_if_changed(&src, &dest).await?;
+        assert_eq!(fs::read(&dest).await?, b"jar-v2");
+        Ok(())
     }
 }
