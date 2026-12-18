@@ -17,8 +17,12 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
+mod fs;
 #[cfg(windows)]
 mod hosts;
 
+pub(crate) use fs::copy_if_changed;
+#[cfg(feature = "marketplace")]
+pub(crate) use fs::files_equal;
 #[cfg(windows)]
 pub use hosts::*;
