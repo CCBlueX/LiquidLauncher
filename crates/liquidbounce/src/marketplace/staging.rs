@@ -32,6 +32,7 @@ use super::install::{self, addon_jar, installed_revision, rename};
 use super::revisions::{display_version, pick, revisions, supports_addons};
 use super::{subscriptions, GameDir, ItemType, SubscribedItem};
 use crate::client_api::{Build, Client};
+use crate::utils::files_equal;
 use liquidlauncher_minecraft::progress::{Label, ProgressReceiver, ProgressUpdate};
 
 /// Filename prefix for add-on jars staged into the mods directory.
@@ -242,12 +243,16 @@ async fn staged_jar(
 
 async fn stage_one(jar: &Path, item_id: u32, revision_id: u32, mods: &Path) -> Result<String> {
     let name = format!("{ADDON_PREFIX}{item_id}-{revision_id}.jar");
+    let dest = mods.join(&name);
+    if files_equal(jar, &dest).await {
+        return Ok(name);
+    }
 
     // Fabric ignores non-jars, so a failed copy leaves no truncated jar behind.
     let part = mods.join(format!("{name}.part"));
     let copied = async {
         fs::copy(jar, &part).await?;
-        rename(&part, &mods.join(&name)).await
+        rename(&part, &dest).await
     }
     .await;
     if let Err(error) = copied {

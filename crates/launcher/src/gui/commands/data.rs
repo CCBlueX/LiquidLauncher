@@ -17,10 +17,11 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use std::fs::remove_dir_all;
+
 use tracing::warn;
 
 use liquidbounce::auth::shared;
-use liquidbounce::game_dir::GameDir;
 use liquidlauncher_gui::commands::game_dir;
 use liquidlauncher_gui::options::Options;
 use liquidlauncher_gui::LAUNCHER_DIRECTORY;
@@ -29,17 +30,23 @@ use liquidlauncher_gui::LAUNCHER_DIRECTORY;
 pub(crate) async fn get_options() -> Result<Options, String> {
     let config_dir = LAUNCHER_DIRECTORY.config_dir();
     let mut options = Options::load(config_dir).await.unwrap_or_default();
-    let game = game_dir(&options).await?;
 
-    if let Some(account) = options.premium_options.account.take() {
-        let moved = async {
-            if shared::read(&game).await?.is_none() {
-                shared::write(&game, Some(&account)).await?;
+    match game_dir(&options).await {
+        Ok(game) => {
+            if let Some(account) = options.premium_options.account.take() {
+                let moved = async {
+                    if shared::read(&game).await?.is_none() {
+                        shared::write(&game, Some(&account)).await?;
+                    }
+                    options.store(config_dir).await
+                };
+                if let Err(error) = moved.await {
+                    warn!("Failed to move the client account to LiquidBounce: {:?}", error);
+                }
             }
-            options.store(config_dir).await
-        };
-        if let Err(error) = moved.await {
-            warn!("Failed to move the client account to LiquidBounce: {:?}", error);
+        }
+        Err(error) => {
+            warn!("Failed to prepare game directory on startup: {}", error);
         }
     }
 
@@ -71,9 +78,9 @@ pub(crate) async fn clear_data(options: Options) -> Result<(), String> {
     ]
         .iter()
         .map(|dir| data.join(dir))
-        .chain([GameDir::root(data)])
+        .chain([game.root().to_path_buf()])
         .filter(|dir| dir.exists())
-        .map(std::fs::remove_dir_all)
+        .map(remove_dir_all)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("unable to clear data: {:?}", e))?;
     Ok(())

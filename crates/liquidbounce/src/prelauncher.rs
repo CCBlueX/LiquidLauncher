@@ -18,21 +18,21 @@
  */
 
 use std::future::Future;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context, Result};
-use std::io::Cursor;
-use tempfile::NamedTempFile;
 use tokio::fs;
 use tracing::*;
 
+use crate::auth::ClientAccount;
 use crate::client_api::{Client, LaunchManifest, LoaderMod, LoaderSubsystem, ModSource};
 use crate::fabric;
+use crate::game_dir::GameDir;
 #[cfg(feature = "marketplace")]
 use crate::marketplace;
-use crate::auth::ClientAccount;
+use crate::utils::copy_if_changed;
 use liquidlauncher_minecraft::error::LauncherError;
-use crate::game_dir::GameDir;
 use liquidlauncher_minecraft::launcher;
 use liquidlauncher_minecraft::launcher::{JavaRequirement, LauncherData, StartParameter};
 use liquidlauncher_minecraft::progress::{
@@ -486,8 +486,7 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                 continue;
             }
 
-            // Copy the mod.
-            fs::copy(path, mods_path.join(file_name))
+            copy_if_changed(&path, &mods_path.join(file_name))
                 .await
                 .with_context(|| format!("Failed to copy custom mod {}", current_mod.name))?;
             launcher_data.progress_update(ProgressUpdate::SetLabel(Label::CopiedCustomMod {
@@ -586,12 +585,9 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                 .with_context(|| format!("Failed to write mod {}", current_mod.name))?;
         }
 
-        // Copy the mod.
-        let staged = NamedTempFile::new_in(&mods_path)?.into_temp_path();
-        fs::copy(&current_mod_path, &staged)
+        copy_if_changed(&current_mod_path, &mods_path.join(filename))
             .await
             .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
-        staged.persist(mods_path.join(filename))?;
     }
 
     Ok(())
