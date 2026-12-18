@@ -244,7 +244,7 @@ async fn staged_jar(
 async fn stage_one(jar: &Path, item_id: u32, revision_id: u32, mods: &Path) -> Result<String> {
     let name = format!("{ADDON_PREFIX}{item_id}-{revision_id}.jar");
     let dest = mods.join(&name);
-    if files_equal(jar, &dest).await.unwrap_or(false) {
+    if files_equal(jar, &dest).await {
         return Ok(name);
     }
 

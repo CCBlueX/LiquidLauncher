@@ -17,46 +17,25 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use tempfile::NamedTempFile;
-use tokio::fs::{self, File};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::fs;
+use tokio::try_join;
 
-pub(crate) async fn files_equal(a: &Path, b: &Path) -> io::Result<bool> {
-    let (meta_a, meta_b) = match (fs::metadata(a).await, fs::metadata(b).await) {
-        (Ok(a), Ok(b)) if a.is_file() && b.is_file() => (a, b),
-        _ => return Ok(false),
+pub(crate) async fn files_equal(a: &Path, b: &Path) -> bool {
+    let Ok((meta_a, meta_b)) = try_join!(fs::metadata(a), fs::metadata(b)) else {
+        return false;
     };
-    if meta_a.len() != meta_b.len() {
-        return Ok(false);
+    if !meta_a.is_file() || !meta_b.is_file() || meta_a.len() != meta_b.len() {
+        return false;
     }
-
-    let mut a = BufReader::new(File::open(a).await?);
-    let mut b = BufReader::new(File::open(b).await?);
-
-    loop {
-        let chunk_a = a.fill_buf().await?;
-        let chunk_b = b.fill_buf().await?;
-        match (chunk_a.len(), chunk_b.len()) {
-            (0, 0) => return Ok(true),
-            (0, _) | (_, 0) => return Ok(false),
-            (na, nb) => {
-                let n = na.min(nb);
-                if chunk_a[..n] != chunk_b[..n] {
-                    return Ok(false);
-                }
-                a.consume(n);
-                b.consume(n);
-            }
-        }
-    }
+    try_join!(fs::read(a), fs::read(b)).is_ok_and(|(a, b)| a == b)
 }
 
 pub(crate) async fn copy_if_changed(src: &Path, dest: &Path) -> Result<()> {
-    if files_equal(src, dest).await.unwrap_or(false) {
+    if files_equal(src, dest).await {
         return Ok(());
     }
 
