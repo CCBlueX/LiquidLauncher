@@ -115,21 +115,32 @@
     }
 
     async function setupLanguages() {
-        const downloaded = await invoke("get_languages");
-        const unlisted = bundled.filter(language => !downloaded.some(({code}) => code === language.code));
-        languages.set([...unlisted, ...downloaded]);
-        await useLanguage(options.launcher.language ?? systemLocale);
+        try {
+            const downloaded = await invoke("get_languages");
+            const unlisted = bundled.filter(language => !downloaded.some(({code}) => code === language.code));
+            languages.set([...unlisted, ...downloaded]);
+            await useLanguage(options.launcher.language ?? systemLocale);
+        } catch (e) {
+            console.error("Failed to set up languages:", e);
+        }
     }
 
     onMount(async () => {
         await setupOptions();
+        if (!options) {
+            await handleUpdate();
+            loading = false;
+            return;
+        }
         await Promise.all([handleUpdate(), setupClient(), checkSystem(), setupLanguages()]);
         loading = false;
     });
 </script>
 
 <WindowFrame>
-    {#if error}
+    {#if updateProgress}
+        <LoadingScreen progressState={updateProgress} />
+    {:else if error}
         <ErrorScreen {error} />
     {:else if loading || !client}
         <LoadingScreen progressState={updateProgress} />
