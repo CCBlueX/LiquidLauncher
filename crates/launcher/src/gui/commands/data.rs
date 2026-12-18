@@ -17,6 +17,8 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
+use std::fs::remove_dir_all;
+
 use tracing::warn;
 
 use liquidbounce::auth::shared;
@@ -76,9 +78,9 @@ pub(crate) async fn clear_data(options: Options) -> Result<(), String> {
     ]
         .iter()
         .map(|dir| data.join(dir))
-        .chain([game.root_dir()])
+        .chain([game.root().to_path_buf()])
         .filter(|dir| dir.exists())
-        .map(std::fs::remove_dir_all)
+        .map(remove_dir_all)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("unable to clear data: {:?}", e))?;
     Ok(())
