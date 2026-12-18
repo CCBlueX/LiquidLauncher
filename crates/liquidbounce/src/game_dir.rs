@@ -17,9 +17,7 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tokio::fs;
@@ -29,11 +27,6 @@ use crate::client_api_target::CLIENT_EDITION;
 
 const INSTANCES_DIR: &str = "instances";
 const LEGACY_DIR: &str = "gameDir";
-const RENAME_RETRY_DELAYS: [Duration; 3] = [
-    Duration::from_millis(50),
-    Duration::from_millis(100),
-    Duration::from_millis(200),
-];
 
 /// The game directory of the edition: `<data>/instances/<edition>` (or `<data>/gameDir/<edition>`
 /// while a legacy `gameDir` is locked and cannot be renamed yet). Every build of the edition runs
@@ -82,7 +75,7 @@ impl GameDir {
             return Ok(Self::new(data));
         }
 
-        match rename_with_retry(&old, &new).await {
+        match fs::rename(&old, &new).await {
             Ok(()) => Ok(Self::new(data)),
             Err(error) => {
                 if fs::try_exists(&new).await.unwrap_or(false) {
@@ -137,33 +130,6 @@ impl GameDir {
             .join("items")
             .join(item_id.to_string())
     }
-}
-
-fn is_transient_rename_error(error: &io::Error) -> bool {
-    if error.kind() == ErrorKind::PermissionDenied {
-        return true;
-    }
-    #[cfg(windows)]
-    if matches!(error.raw_os_error(), Some(5 | 32)) {
-        return true;
-    }
-    false
-}
-
-async fn rename_with_retry(old: &Path, new: &Path) -> io::Result<()> {
-    for delay in RENAME_RETRY_DELAYS {
-        match fs::rename(old, new).await {
-            Ok(()) => return Ok(()),
-            Err(error) if is_transient_rename_error(&error) => {
-                if fs::try_exists(new).await.unwrap_or(false) {
-                    return Ok(());
-                }
-                tokio::time::sleep(delay).await;
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    fs::rename(old, new).await
 }
 
 #[cfg(test)]
