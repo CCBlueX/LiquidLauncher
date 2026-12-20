@@ -107,8 +107,15 @@
     .instances {
         max-height: 45vh;
         overflow-y: auto;
-        padding-inline-end: 8px;
-        scrollbar-gutter: stable;
+    }
+
+    .instances::-webkit-scrollbar {
+        width: 11px;
+    }
+
+    .instances::-webkit-scrollbar-thumb {
+        border-left: solid 8px transparent;
+        background-clip: padding-box;
     }
 
     .running-button-wrapper {
