@@ -29,13 +29,7 @@
                 <div class="error-header">
                     <h3>{$_("errorScreen.details")}</h3>
                     <div class="copy-button">
-                        <ButtonCopyClipboard
-                            textToCopy={JSON.stringify({
-                                message: error.message,
-                                error: error.error instanceof Error ? `${error.error}` : error.error
-                            })}
-                            iconOnly={true}
-                        />
+                        <ButtonCopyClipboard textToCopy={JSON.stringify(error)} iconOnly={true} />
                     </div>
                 </div>
                 <pre>{error.error}</pre>
