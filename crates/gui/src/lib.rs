@@ -20,6 +20,7 @@ use std::sync::{LazyLock, Mutex};
 
 use directories::ProjectDirs;
 use liquidbounce::builds::KeptBuild;
+use liquidbounce::instance::InstanceState;
 
 use crate::runner::RunnerInstances;
 
@@ -47,5 +48,16 @@ impl AppState {
             runner_instances: RunnerInstances::default(),
             build: Mutex::new(None),
         }
+    }
+
+    pub fn has_instances(&self) -> bool {
+        !self.runner_instances.lock().unwrap().is_empty()
+    }
+
+    pub fn is_playing(&self) -> bool {
+        let instances = self.runner_instances.lock().unwrap();
+        instances
+            .values()
+            .any(|runner| runner.instance.state == InstanceState::Started)
     }
 }

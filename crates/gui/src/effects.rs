@@ -69,6 +69,10 @@ pub fn apply_effects(window: &WebviewWindow) {
     #[cfg(target_os = "linux")]
     {
         let blur = |window: &WebviewWindow| -> Result<()> {
+            if !window.is_visible()? {
+                return Ok(());
+            }
+
             let size = window
                 .inner_size()?
                 .to_logical::<u32>(window.scale_factor()?);

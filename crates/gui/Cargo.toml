@@ -30,4 +30,4 @@ os_info.workspace = true
 
 # Wayland blur, until tauri-apps/window-vibrancy has it
 [target.'cfg(target_os = "linux")'.dependencies]
-window-vibrancy = { git = "https://github.com/1zun4/window-vibrancy", rev = "1c64824821ab2bea3b35bdff893ea382b672cf34" }
+window-vibrancy = { git = "https://github.com/1zun4/window-vibrancy", rev = "7fc5deb864142207d052643a2ed20d953296b1f4" }

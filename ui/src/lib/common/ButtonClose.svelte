@@ -1,8 +1,8 @@
 <script>
-    import {exit} from "@tauri-apps/plugin-process";
+    import {getCurrentWindow} from "@tauri-apps/api/window";
 
     async function handleClick() {
-        await exit(0);
+        await getCurrentWindow().close();
     }
 </script>
 

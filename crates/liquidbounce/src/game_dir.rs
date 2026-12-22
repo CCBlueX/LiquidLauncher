@@ -24,27 +24,43 @@ use tokio::fs;
 
 use crate::client_api_target::CLIENT_EDITION;
 
-/// The game directory of the edition: `<data>/instances/<edition>`. Every build of the edition runs
+/// The game directory of the edition: `<data>/instances/<edition>` (or `<data>/gameDir/<edition>`
+/// while a legacy `gameDir` is locked and cannot be renamed yet). Every build of the edition runs
 /// in it, whatever branch it was built from.
 pub struct GameDir {
     data: PathBuf,
+    root: PathBuf,
 }
 
 impl GameDir {
     pub fn new(data: impl Into<PathBuf>) -> Self {
-        Self { data: data.into() }
+        let data = data.into();
+        let root = data.join("instances");
+        Self { data, root }
     }
 
-    /// Where the game directories of all editions are.
-    pub fn root(data: &Path) -> PathBuf {
-        data.join("instances")
+    pub async fn open(data: impl Into<PathBuf>) -> Result<Self> {
+        let mut game = Self::new(data);
+        let old = game.data.join("gameDir");
+
+        let moved = fs::try_exists(&game.root)
+            .await
+            .with_context(|| format!("Failed to inspect {}", game.root.display()))?;
+        if !moved
+            && fs::try_exists(&old)
+                .await
+                .with_context(|| format!("Failed to inspect {}", old.display()))?
+        {
+            game.root = old;
+        }
+        Ok(game)
     }
 
     /// Renames the `gameDir` an older launcher left in `data` to what [`GameDir::root`] is now.
     /// An install that has both keeps both: nothing is merged.
     pub async fn migrate(data: &Path) -> Result<()> {
         let old = data.join("gameDir");
-        let new = Self::root(data);
+        let new = Self::new(data).root;
 
         let moved = async {
             if fs::try_exists(&new).await? || !fs::try_exists(&old).await? {
@@ -61,8 +77,14 @@ impl GameDir {
         &self.data
     }
 
+    /// Where the game directories of all editions are (`<data>/instances`, or `<data>/gameDir` if
+    /// a legacy directory could not be renamed yet).
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn path(&self) -> PathBuf {
-        Self::root(&self.data).join(CLIENT_EDITION)
+        self.root.join(CLIENT_EDITION)
     }
 
     pub fn mods(&self) -> PathBuf {
@@ -88,6 +110,9 @@ impl GameDir {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    use std::fs::File;
+
     use super::*;
 
     #[tokio::test]
@@ -121,7 +146,36 @@ mod tests {
 
         GameDir::migrate(data.path()).await?;
 
-        assert!(!fs::try_exists(GameDir::root(data.path())).await?);
+        assert!(!fs::try_exists(data.path().join("instances")).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn opens_the_old_directory_until_it_is_moved() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("instances"));
+
+        fs::create_dir_all(data.path().join("gameDir/nextgen")).await?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("gameDir"));
+
+        GameDir::migrate(data.path()).await?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("instances"));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn leaves_the_old_directory_while_a_file_in_it_is_open() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        fs::create_dir_all(data.path().join("gameDir/nextgen")).await?;
+        let open_file = File::create(data.path().join("gameDir/nextgen/latest.log"))?;
+
+        assert!(GameDir::migrate(data.path()).await.is_err());
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("gameDir"));
+
+        drop(open_file);
+        GameDir::migrate(data.path()).await?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("instances"));
         Ok(())
     }
 }

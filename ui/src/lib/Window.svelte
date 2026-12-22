@@ -121,6 +121,10 @@
         await useLanguage(options.launcher.language ?? systemLocale);
     }
 
+    listen("launcher-shown", () => {
+        if (error) location.reload();
+    });
+
     onMount(async () => {
         await setupOptions();
         await Promise.all([handleUpdate(), setupClient(), checkSystem(), setupLanguages()]);
@@ -129,10 +133,10 @@
 </script>
 
 <WindowFrame>
-    {#if error}
-        <ErrorScreen {error} />
-    {:else if loading || !client}
+    {#if updateProgress || (!error && (loading || !client))}
         <LoadingScreen progressState={updateProgress} />
+    {:else if error}
+        <ErrorScreen {error} />
     {:else if client && !client.is_secure && !allowNonSecure}
         <NonSecureConnectionScreen
             on:allowNonSecure={() => {

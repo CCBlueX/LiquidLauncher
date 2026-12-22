@@ -17,6 +17,7 @@
  * along with LiquidLauncher. If not, see <https://www.gnu.org/licenses/>.
  */
 
+pub(crate) mod fs;
 #[cfg(windows)]
 mod hosts;
 

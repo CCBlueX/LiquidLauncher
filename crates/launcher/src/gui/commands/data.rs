@@ -21,6 +21,7 @@ use tracing::warn;
 
 use liquidbounce::auth::shared;
 use liquidbounce::game_dir::GameDir;
+use liquidbounce::marketplace::game_running;
 use liquidlauncher_gui::commands::game_dir;
 use liquidlauncher_gui::options::Options;
 use liquidlauncher_gui::LAUNCHER_DIRECTORY;
@@ -29,10 +30,17 @@ use liquidlauncher_gui::LAUNCHER_DIRECTORY;
 pub(crate) async fn get_options() -> Result<Options, String> {
     let config_dir = LAUNCHER_DIRECTORY.config_dir();
     let mut options = Options::load(config_dir).await.unwrap_or_default();
-    let game = game_dir(&options).await?;
+    let data = options.start_options.data_directory();
+
+    if !game_running() {
+        if let Err(error) = GameDir::migrate(&data).await {
+            warn!("{error:#}");
+        }
+    }
 
     if let Some(account) = options.premium_options.account.take() {
         let moved = async {
+            let game = GameDir::open(data).await?;
             if shared::read(&game).await?.is_none() {
                 shared::write(&game, Some(&account)).await?;
             }
@@ -71,7 +79,7 @@ pub(crate) async fn clear_data(options: Options) -> Result<(), String> {
     ]
         .iter()
         .map(|dir| data.join(dir))
-        .chain([GameDir::root(data)])
+        .chain([game.root().to_path_buf()])
         .filter(|dir| dir.exists())
         .map(std::fs::remove_dir_all)
         .collect::<Result<Vec<_>, _>>()

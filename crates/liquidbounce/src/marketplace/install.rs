@@ -22,15 +22,14 @@
 
 use std::io::{Cursor, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Context, Result};
-use backon::{ConstantBuilder, Retryable};
 use serde_json::Value;
 use tokio::fs;
 use tracing::{info, warn};
 
 use super::{GameDir, ItemType, SubscribedItem};
+use crate::utils::fs::rename;
 use liquidlauncher_minecraft::utils::{download_file, zip_extract};
 
 /// The installed revision of an item and the version its files carry, if they name it.
@@ -153,17 +152,6 @@ async fn commit(item_dir: &Path, partial: &Path, revision_id: u32) -> Result<()>
         }
     }
     Ok(())
-}
-
-/// Windows refuses to rename a file or directory while a virus scanner still reads it.
-pub async fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    (|| fs::rename(from, to))
-        .retry(
-            ConstantBuilder::default()
-                .with_delay(Duration::from_millis(100))
-                .with_max_times(20),
-        )
-        .await
 }
 
 pub async fn remove_files(game: &GameDir, item_id: u32) {

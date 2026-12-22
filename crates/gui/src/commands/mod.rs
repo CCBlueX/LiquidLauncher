@@ -44,13 +44,11 @@ pub fn failed(action: &str) -> impl FnOnce(Error) -> String + '_ {
     move |error| format!("Unable to {action}: {error:#}")
 }
 
-/// The data directory of the options, once the `gameDir` an older launcher left in it is moved.
 /// For every command that uses a game directory: its options may name another data directory
 /// than the stored ones.
 pub async fn game_dir(options: &Options) -> Result<GameDir, String> {
     let data = options.start_options.data_directory();
-    GameDir::migrate(&data)
+    GameDir::open(data)
         .await
-        .map_err(|error| format!("{error:#}"))?;
-    Ok(GameDir::new(data))
+        .map_err(|error| format!("{error:#}"))
 }
