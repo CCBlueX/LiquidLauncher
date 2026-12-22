@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use oauth2::{AccessToken, RefreshToken};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, to_vec, Map, Value};
+use serde_json::{from_str, json, to_value, to_vec, Map, Value};
 use tempfile::NamedTempFile;
 use tokio::fs::{self, File};
 use tokio::io::AsyncWriteExt;
@@ -66,29 +66,54 @@ pub async fn read(game: &GameDir) -> Result<Option<ClientAccount>> {
 pub async fn write(game: &GameDir, account: Option<&ClientAccount>) -> Result<()> {
     let path = path(game);
 
-    let mut root = read_root(&path)
-        .await?
-        .unwrap_or_else(|| json!({ "name": "account", "value": [] }));
-    let entry = account_mut(&mut root)
-        .with_context(|| format!("Unexpected layout of {}", path.display()))?;
+    update_root(
+        &path,
+        || json!({ "name": "account", "value": [] }),
+        |root| {
+            let entry = account_mut(root)
+                .with_context(|| format!("Unexpected layout of {}", path.display()))?;
 
-    match account {
-        Some(account) => {
-            let session = Session {
-                access_token: Expiring {
-                    value: account.access_token.secret().clone(),
-                    expires_at: account.expires_at * 1000,
-                },
-                refresh_token: account.refresh_token.secret().clone(),
-            };
-            entry.insert("session".to_string(), serde_json::to_value(session)?);
-        }
-        None => {
-            entry.remove("session");
-        }
-    }
+            match account {
+                Some(account) => {
+                    let session = Session {
+                        access_token: Expiring {
+                            value: account.access_token.secret().clone(),
+                            expires_at: account.expires_at * 1000,
+                        },
+                        refresh_token: account.refresh_token.secret().clone(),
+                    };
+                    entry.insert("session".to_string(), to_value(session)?);
+                }
+                None => {
+                    entry.remove("session");
+                }
+            }
 
-    write_root(&path, &root).await
+            Ok(())
+        },
+    )
+    .await
+}
+
+pub async fn renew(game: &GameDir, account: ClientAccount) -> Result<ClientAccount> {
+    let account = account.renew().await?;
+    write(game, Some(&account)).await?;
+    Ok(account)
+}
+
+fn path(game: &GameDir) -> PathBuf {
+    game.client().join("account.json")
+}
+
+/// Replaces the file in one step, so the client never reads half a file.
+pub(super) async fn update_root(
+    path: &Path,
+    empty: impl FnOnce() -> Value,
+    change: impl FnOnce(&mut Value) -> Result<()>,
+) -> Result<()> {
+    let mut root = read_root(path).await?.unwrap_or_else(empty);
+    change(&mut root)?;
+    write_root(path, &root).await
 }
 
 async fn write_root(path: &Path, root: &Value) -> Result<()> {
@@ -103,17 +128,7 @@ async fn write_root(path: &Path, root: &Value) -> Result<()> {
     Ok(())
 }
 
-pub async fn renew(game: &GameDir, account: ClientAccount) -> Result<ClientAccount> {
-    let account = account.renew().await?;
-    write(game, Some(&account)).await?;
-    Ok(account)
-}
-
-fn path(game: &GameDir) -> PathBuf {
-    game.client().join("account.json")
-}
-
-async fn read_root(path: &Path) -> Result<Option<Value>> {
+pub(super) async fn read_root(path: &Path) -> Result<Option<Value>> {
     let raw = match fs::read_to_string(path).await {
         Ok(raw) => raw,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -121,8 +136,11 @@ async fn read_root(path: &Path) -> Result<Option<Value>> {
             return Err(error).with_context(|| format!("Failed to read {}", path.display()))
         }
     };
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
 
-    serde_json::from_str(&raw)
+    from_str(&raw)
         .map(Some)
         .with_context(|| format!("Failed to parse {}", path.display()))
 }

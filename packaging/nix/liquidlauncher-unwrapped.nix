@@ -68,7 +68,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
       runHook postInstall
     '';
 
-    outputHash = "sha256-tPPiPDS+m7qb4VsJUcxuBxFNQipZz6lE4cnvfyX/eIA=";
+    outputHash = "sha256-hom1wyMj2BBCLwzU1egi0WpgvT4qknkDQRihQgTUtas=";
     outputHashAlgo = "sha256";
     outputHashMode = "recursive";
   };

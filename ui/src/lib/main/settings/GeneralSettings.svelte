@@ -106,16 +106,6 @@
         }
     }
 
-    async function logout() {
-        try {
-            await invoke("logout", { accountData: options.start.account });
-            options.start.account = null;
-            await options.store();
-        } catch (error) {
-            console.error("Logout failed:", error);
-            alert($_("settings.general.logoutFailed"));
-        }
-    }
 
     function resetJavaDistribution() {
         if (options.start.javaDistribution.type === "custom") {
@@ -216,12 +206,6 @@
     title={$_("settings.general.keepLauncherOpen")}
     disabled={false}
     bind:value={options.launcher.keepLauncherOpen}
-/>
-
-<ButtonSetting
-    text={$_("settings.general.signOut")}
-    on:click={logout}
-    color="#4677FF"
 />
 
 <ButtonSetting text={$_("settings.general.clearData")} on:click={clearData} color="#B83529" />
