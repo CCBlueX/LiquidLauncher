@@ -121,6 +121,10 @@
         await useLanguage(options.launcher.language ?? systemLocale);
     }
 
+    listen("launcher-shown", () => {
+        if (error) location.reload();
+    });
+
     onMount(async () => {
         await setupOptions();
         await Promise.all([handleUpdate(), setupClient(), checkSystem(), setupLanguages()]);

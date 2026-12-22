@@ -22,13 +22,17 @@ use liquidlauncher_gui::commands::marketplace::*;
 use liquidlauncher_gui::commands::*;
 use liquidlauncher_gui::effects::apply_effects;
 use liquidlauncher_gui::AppState;
-use tauri::Manager;
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
+use tauri::{Manager, WindowEvent};
 
+mod background;
 mod commands;
 
 /// Runs the GUI and returns when the window is closed.
 pub fn gui_main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| background::show(app)))
         .plugin(tauri_plugin_wayland_nvidia_quirk::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -43,6 +47,11 @@ pub fn gui_main() {
 
             apply_effects(&window);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
+                background::close(window, api);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             setup_client,
@@ -87,6 +96,12 @@ pub fn gui_main() {
             modrinth_search,
             modrinth_install
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = _event {
+                background::show(_app);
+            }
+        });
 }

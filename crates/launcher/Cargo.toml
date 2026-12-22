@@ -36,12 +36,17 @@ serde_json.workspace = true
 # Tauri Plugins
 # which must match package.json dependencies
 tauri.workspace = true
+tauri-plugin-single-instance = "^2.5.5"
 tauri-plugin-process = "^2.4.0"
 tauri-plugin-dialog = "~2.8.4"
 tauri-plugin-opener.workspace = true
 tauri-plugin-updater = "^2.14.1"
 tauri-plugin-clipboard-manager = "^2.5.0"
 tauri-plugin-wayland-nvidia-quirk = "^0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+gdkx11 = "0.18"
 
 [features]
 # by default Tauri runs in production mode

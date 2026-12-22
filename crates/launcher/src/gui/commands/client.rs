@@ -18,7 +18,6 @@
  */
 
 use std::path::PathBuf;
-use std::process::exit;
 use std::thread;
 
 use backon::{ExponentialBuilder, Retryable};
@@ -40,12 +39,13 @@ use liquidlauncher_minecraft::HTTP_CLIENT;
 use minecraft_auth::java::JavaAuthManager;
 use minecraft_auth::msa::constants::JAVA_TITLE_ID;
 use serde::Serialize;
-use tauri::{State, Window};
+use tauri::{Manager, State, Window};
 use tokio::fs;
 use tokio::runtime::Builder;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use crate::gui::background;
 use crate::LAUNCHER_VERSION;
 
 #[derive(Serialize)]
@@ -407,8 +407,6 @@ pub(crate) async fn run_client(
             .build()
             .unwrap()
             .block_on(async {
-                let keep_launcher_open = parameters.keep_launcher_open;
-
                 let launcher_data: LauncherData<Runner> = LauncherData {
                     on_start: |runner, pid| {
                         runner.update(|instance| {
@@ -416,7 +414,7 @@ pub(crate) async fn run_client(
                             instance.state = InstanceState::Started;
                         })
                     },
-                    hide_window: |runner| runner.window.lock().unwrap().hide().unwrap(),
+                    hide_window: |runner| background::hide(&runner.window.lock().unwrap()),
                     ..launcher_data(&runner, terminator_rx)
                 };
 
@@ -431,19 +429,15 @@ pub(crate) async fn run_client(
                     launcher_data,
                 )
                 .await;
-                let quits = launched.is_ok() && !keep_launcher_open;
+                let window = runner.window.lock().unwrap().clone();
                 if let Err(e) = launched {
-                    if !keep_launcher_open {
-                        runner.window.lock().unwrap().show().unwrap();
-                    }
+                    background::show_if_hidden(window.app_handle());
 
                     let message = format!("An error occurred:\n\n{:?}", e);
                     client_failed(&runner, &message);
                 };
                 client_exited(&runner, &game).await;
-                if quits {
-                    exit(0);
-                }
+                background::quit_after_last_game(&window);
             });
     });
 
