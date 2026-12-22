@@ -45,6 +45,7 @@ pub(crate) fn show(app: &AppHandle) {
         HIDDEN.store(false, Ordering::SeqCst);
         #[cfg(target_os = "linux")]
         if !window.is_focused().unwrap_or(false) {
+            // An open window often can't raise itself, but a newly shown one opens in front.
             let _ = window.hide();
             allow_focus(&window);
         }
