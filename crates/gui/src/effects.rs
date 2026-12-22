@@ -32,7 +32,7 @@ use tracing::info;
 #[cfg(any(windows, target_os = "macos"))]
 use tracing::warn;
 #[cfg(target_os = "linux")]
-use window_vibrancy::{apply_wayland_blur, RoundedRect};
+use window_vibrancy::{apply_wayland_blur, clear_wayland_blur, RoundedRect};
 
 pub fn apply_effects(window: &WebviewWindow) {
     // Acrylic lags while the window is dragged before Windows 11 22H2.
@@ -69,6 +69,10 @@ pub fn apply_effects(window: &WebviewWindow) {
     #[cfg(target_os = "linux")]
     {
         let blur = |window: &WebviewWindow| -> Result<()> {
+            if !window.is_visible()? {
+                return Ok(());
+            }
+
             let size = window
                 .inner_size()?
                 .to_logical::<u32>(window.scale_factor()?);
@@ -77,6 +81,7 @@ pub fn apply_effects(window: &WebviewWindow) {
                 height: size.height,
                 radius: 8,
             };
+            clear_wayland_blur(window)?;
             apply_wayland_blur(window, Some(rect))?;
             Ok(())
         };
