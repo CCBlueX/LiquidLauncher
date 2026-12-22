@@ -18,21 +18,21 @@
  */
 
 use std::future::Future;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context, Result};
+use std::io::Cursor;
 use tokio::fs;
 use tracing::*;
 
-use crate::auth::ClientAccount;
 use crate::client_api::{Client, LaunchManifest, LoaderMod, LoaderSubsystem, ModSource};
 use crate::fabric;
-use crate::game_dir::GameDir;
 #[cfg(feature = "marketplace")]
 use crate::marketplace;
-use crate::utils::copy_if_changed;
+use crate::auth::ClientAccount;
 use liquidlauncher_minecraft::error::LauncherError;
+use crate::game_dir::GameDir;
+use crate::utils::fs::copy_if_changed;
 use liquidlauncher_minecraft::launcher;
 use liquidlauncher_minecraft::launcher::{JavaRequirement, LauncherData, StartParameter};
 use liquidlauncher_minecraft::progress::{
@@ -238,8 +238,7 @@ async fn setup_fabric_mods<D: DownloadPage>(
             .into_iter()
             .partition(is_fabric_api_mod);
 
-    clear_mods(game).await?;
-    retrieve_and_copy_mods(
+    let mut staged = stage_mods(
         game,
         manifest,
         &other_mods,
@@ -249,16 +248,7 @@ async fn setup_fabric_mods<D: DownloadPage>(
     )
     .await?;
 
-    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
-    // A failure here must not stop the game from starting.
-    #[cfg(feature = "marketplace")]
-    if let Err(error) =
-        marketplace::stage_addons(client, game, build, launcher_data).await
-    {
-        warn!("Failed to stage marketplace add-ons: {:?}", error);
-    }
-
-    let mut constraints = fabric::read_dir_constraints(&game.mods()).await;
+    let mut constraints = fabric::read_constraints(&game.mods(), &staged).await;
 
     if !fabric_api_mods.is_empty() {
         let build_api_version = &build.subsystem_specific_data.fabric_api_version;
@@ -310,7 +300,7 @@ async fn setup_fabric_mods<D: DownloadPage>(
             }
         }
 
-        retrieve_and_copy_mods(
+        let api_jars = retrieve_and_copy_mods(
             game,
             manifest,
             &fabric_api_mods,
@@ -319,6 +309,7 @@ async fn setup_fabric_mods<D: DownloadPage>(
             launcher_data,
         )
         .await?;
+        staged.extend(api_jars);
 
         for api_mod in &fabric_api_mods {
             if !api_mod.required && !api_mod.enabled {
@@ -338,6 +329,8 @@ async fn setup_fabric_mods<D: DownloadPage>(
             }
         }
     }
+
+    remove_other_mods(game, &staged, launcher_data).await?;
 
     let build_loader_version = &build.subsystem_specific_data.fabric_loader_version;
     let chosen_loader = match fabric_loader_override.filter(|v| !v.trim().is_empty()) {
@@ -392,8 +385,7 @@ pub async fn setup_mods<D: DownloadPage>(
     launcher_data: &LauncherData<D>,
 ) -> Result<()> {
     let mods = merge_mods(&manifest.mods, additional_mods);
-    clear_mods(game).await?;
-    retrieve_and_copy_mods(
+    let staged = stage_mods(
         game,
         manifest,
         &mods,
@@ -402,30 +394,64 @@ pub async fn setup_mods<D: DownloadPage>(
         launcher_data,
     )
     .await?;
-
-    // Add-ons are ordinary Fabric mods and belong in the directory clear_mods just emptied.
-    // A failure here must not stop the game from starting.
-    #[cfg(feature = "marketplace")]
-    if let Err(error) =
-        marketplace::stage_addons(client, game, &manifest.build, launcher_data).await
-    {
-        warn!("Failed to stage marketplace add-ons: {:?}", error);
-    }
-    Ok(())
+    remove_other_mods(game, &staged, launcher_data).await
 }
 
-pub async fn clear_mods(game: &GameDir) -> Result<()> {
-    let mods_path = game.mods();
+async fn stage_mods<D: DownloadPage>(
+    game: &GameDir,
+    manifest: &LaunchManifest,
+    mods: &[LoaderMod],
+    client: &Client,
+    client_account: &Option<ClientAccount>,
+    launcher_data: &LauncherData<D>,
+) -> Result<Vec<String>> {
+    let staged = retrieve_and_copy_mods(
+        game,
+        manifest,
+        mods,
+        client,
+        client_account,
+        launcher_data,
+    )
+    .await?;
 
-    if !mods_path.exists() {
-        return Ok(());
+    // Add-ons are ordinary Fabric mods and belong in the mods directory.
+    // A failure here must not stop the game from starting.
+    #[cfg(feature = "marketplace")]
+    let staged = match marketplace::stage_addons(client, game, &manifest.build, launcher_data).await
+    {
+        Ok(addons) => [staged, addons].concat(),
+        Err(error) => {
+            warn!("Failed to stage marketplace add-ons: {:?}", error);
+            staged
+        }
+    };
+    Ok(staged)
+}
+
+async fn remove_other_mods(
+    game: &GameDir,
+    staged: &[String],
+    progress: &impl ProgressReceiver,
+) -> Result<()> {
+    let mut names = vec![];
+    let mut files = fs::read_dir(game.mods()).await?;
+    while let Some(file) = files.next_entry().await? {
+        if file.file_type().await?.is_file() {
+            names.push(file.file_name());
+        }
     }
 
-    // Clear mods directory
-    let mut mods_read = fs::read_dir(&mods_path).await?;
-    while let Some(entry) = mods_read.next_entry().await? {
-        if entry.file_type().await?.is_file() {
-            let _ = fs::remove_file(entry.path()).await;
+    for name in &names {
+        let is_staged = staged.iter().any(|jar| {
+            let is_listed = names.iter().any(|name| name == jar.as_str());
+            name == jar.as_str() || (!is_listed && name.eq_ignore_ascii_case(jar))
+        });
+        if !is_staged && fs::remove_file(game.mods().join(name)).await.is_err() {
+            progress.log(&format!(
+                "Could not remove {}, a running game may still use it.",
+                name.display()
+            ));
         }
     }
     Ok(())
@@ -443,7 +469,7 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
     client: &Client,
     client_account: &Option<ClientAccount>,
     launcher_data: &LauncherData<D>,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let data = game.data();
     let mod_cache_path = data.join("mod_cache");
     let mod_custom_path =
@@ -470,6 +496,7 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
 
     // Download and copy mods
     let max = get_max(mods.len());
+    let mut staged = vec![];
 
     for (mod_idx, current_mod) in mods.iter().enumerate() {
         // Skip mods that are not needed
@@ -489,6 +516,7 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
             copy_if_changed(&path, &mods_path.join(file_name))
                 .await
                 .with_context(|| format!("Failed to copy custom mod {}", current_mod.name))?;
+            staged.push(file_name.clone());
             launcher_data.progress_update(ProgressUpdate::SetLabel(Label::CopiedCustomMod {
                 name: current_mod.name.clone(),
             }));
@@ -585,17 +613,49 @@ pub async fn retrieve_and_copy_mods<D: DownloadPage>(
                 .with_context(|| format!("Failed to write mod {}", current_mod.name))?;
         }
 
-        copy_if_changed(&current_mod_path, &mods_path.join(filename))
+        copy_if_changed(&current_mod_path, &mods_path.join(&filename))
             .await
             .with_context(|| format!("Failed to copy mod {}", current_mod.name))?;
+        staged.push(filename);
     }
 
-    Ok(())
+    Ok(staged)
 }
 
 #[cfg(test)]
 mod tests {
+    use tempfile::tempdir;
+
     use super::*;
+
+    struct Ignored;
+
+    impl ProgressReceiver for Ignored {
+        fn progress_update(&self, _: ProgressUpdate) {}
+        fn log(&self, _: &str) {}
+    }
+
+    #[tokio::test]
+    async fn only_staged_mods_stay() -> Result<()> {
+        let data = tempdir()?;
+        let game = GameDir::new(data.path());
+        fs::create_dir_all(game.mods().join("folder")).await?;
+        for name in ["sodium.jar", "Sodium.jar", "Lithium.jar", ".tmpA1b2C3"] {
+            fs::write(game.mods().join(name), name).await?;
+        }
+
+        remove_other_mods(&game, &["Sodium.jar".to_owned()], &Ignored).await?;
+
+        let mut left = vec![];
+        let mut files = fs::read_dir(game.mods()).await?;
+        while let Some(file) = files.next_entry().await? {
+            left.push(file.file_name());
+        }
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(game.mods().join("folder").is_dir());
+        assert_eq!(fs::read(game.mods().join("Sodium.jar")).await?, b"Sodium.jar");
+        Ok(())
+    }
 
     fn repo_mod(name: &str, required: bool, enabled: bool) -> LoaderMod {
         LoaderMod {

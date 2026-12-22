@@ -28,11 +28,11 @@ use tokio::fs;
 use tracing::{info, warn};
 
 use super::api::{self, Revision};
-use super::install::{self, addon_jar, installed_revision, rename};
+use super::install::{self, addon_jar, installed_revision};
 use super::revisions::{display_version, pick, revisions, supports_addons};
 use super::{subscriptions, GameDir, ItemType, SubscribedItem};
 use crate::client_api::{Build, Client};
-use crate::utils::files_equal;
+use crate::utils::fs::copy_if_changed;
 use liquidlauncher_minecraft::progress::{Label, ProgressReceiver, ProgressUpdate};
 
 /// Filename prefix for add-on jars staged into the mods directory.
@@ -43,21 +43,19 @@ const ADDON_PREFIX: &str = "liquidbounce-addon-";
 
 /// Installs and copies into the mods directory, for the launched build, the newest revision of
 /// every subscribed add-on that fits it.
-///
-/// Called once `clear_mods` emptied that directory and the build's and the custom mods are back.
 pub async fn stage_addons(
     client: &Client,
     game: &GameDir,
     build: &Build,
     progress: &impl ProgressReceiver,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let addons: Vec<_> = subscriptions::read(game)
         .await?
         .into_iter()
         .filter(|item| item.item_type == ItemType::Addon)
         .collect();
     if addons.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
 
     if !supports_addons(build) {
@@ -66,7 +64,7 @@ pub async fn stage_addons(
             "This build predates add-ons, so {} will not load.",
             names.join(", ")
         ));
-        return Ok(());
+        return Ok(vec![]);
     }
 
     let mods = game.mods();
@@ -74,6 +72,7 @@ pub async fn stage_addons(
     let data = game.data();
     let mut remembered = read_staged(data).await;
     let unchanged = remembered.clone();
+    let mut jars = vec![];
 
     for item in &addons {
         let Some((staged, jar)) =
@@ -86,6 +85,7 @@ pub async fn stage_addons(
             Ok(name) => {
                 info!("Staged add-on '{}' as {}", item.name, name);
                 remember(&mut remembered, staged);
+                jars.push(name);
             }
             Err(error) => {
                 warn!("Failed to stage add-on '{}': {:?}", item.name, error);
@@ -99,7 +99,7 @@ pub async fn stage_addons(
             warn!("Failed to remember the staged add-ons: {:?}", error);
         }
     }
-    Ok(())
+    Ok(jars)
 }
 
 /// An add-on revision staged for a build with these versions.
@@ -243,23 +243,7 @@ async fn staged_jar(
 
 async fn stage_one(jar: &Path, item_id: u32, revision_id: u32, mods: &Path) -> Result<String> {
     let name = format!("{ADDON_PREFIX}{item_id}-{revision_id}.jar");
-    let dest = mods.join(&name);
-    if files_equal(jar, &dest).await {
-        return Ok(name);
-    }
-
-    // Fabric ignores non-jars, so a failed copy leaves no truncated jar behind.
-    let part = mods.join(format!("{name}.part"));
-    let copied = async {
-        fs::copy(jar, &part).await?;
-        rename(&part, &dest).await
-    }
-    .await;
-    if let Err(error) = copied {
-        let _ = fs::remove_file(&part).await;
-        return Err(error.into());
-    }
-
+    copy_if_changed(jar, &mods.join(&name)).await?;
     Ok(name)
 }
 

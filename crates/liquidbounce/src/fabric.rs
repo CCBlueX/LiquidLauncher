@@ -30,7 +30,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::fs;
-use tracing::{debug, warn};
+use tracing::debug;
 
 use liquidlauncher_minecraft::utils::zip_entry;
 use liquidlauncher_minecraft::HTTP_CLIENT;
@@ -146,45 +146,17 @@ pub async fn read_jar_constraints(jar: &Path) -> Result<Option<FabricConstraints
     Ok(Some(parse_mod_json(&bytes)?))
 }
 
-/// Reads `fabric.mod.json` constraints from all `.jar` files in `dir`.
+/// Reads `fabric.mod.json` constraints from the `jars` in `dir`.
 /// Unreadable or non-Fabric jars are skipped with a log message.
-pub async fn read_dir_constraints(dir: &Path) -> FabricConstraints {
+pub async fn read_constraints(dir: &Path, jars: &[String]) -> FabricConstraints {
     let mut constraints = FabricConstraints::default();
-    let mut entries = match fs::read_dir(dir).await {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return constraints,
-        Err(err) => {
-            warn!("Failed to read mod directory {}: {:?}", dir.display(), err);
-            return constraints;
-        }
-    };
-
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("jar") {
-            continue;
-        }
-        if !entry
-            .file_type()
-            .await
-            .map(|ft| ft.is_file())
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        match read_jar_constraints(&path).await {
+    for jar in jars {
+        match read_jar_constraints(&dir.join(jar)).await {
             Ok(Some(jar_constraints)) => constraints.merge(jar_constraints),
             Ok(None) => {}
-            Err(err) => {
-                debug!(
-                    "Skipping fabric.mod.json in {}: {:?}",
-                    path.display(),
-                    err
-                );
-            }
+            Err(err) => debug!("Skipping fabric.mod.json in {}: {:?}", jar, err),
         }
     }
-
     constraints
 }
 
