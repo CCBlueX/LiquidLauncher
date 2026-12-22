@@ -21,7 +21,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use tokio::fs;
-use tracing::warn;
 
 use crate::client_api_target::CLIENT_EDITION;
 
@@ -40,51 +39,38 @@ impl GameDir {
         Self { data, root }
     }
 
-    /// Opens the game directory under `data`, moving an older launcher's `gameDir` to
-    /// `<data>/instances` when possible.
-    ///
-    /// An install that has both keeps both: nothing is merged. If `gameDir` cannot be renamed
-    /// right now (for example because a running game, Explorer, or antivirus holds a handle inside
-    /// it on Windows), this keeps using `gameDir` instead of failing or creating an empty
-    /// `instances` directory that would strand the user's data.
     pub async fn open(data: impl Into<PathBuf>) -> Result<Self> {
-        let target = Self::new(data);
-        let old = target.data.join("gameDir");
+        let mut game = Self::new(data);
+        let old = game.data.join("gameDir");
 
-        if fs::try_exists(&target.root)
+        let moved = fs::try_exists(&game.root)
             .await
-            .with_context(|| format!("Failed to inspect {}", target.root.display()))?
+            .with_context(|| format!("Failed to inspect {}", game.root.display()))?;
+        if !moved
+            && fs::try_exists(&old)
+                .await
+                .with_context(|| format!("Failed to inspect {}", old.display()))?
         {
-            return Ok(target);
+            game.root = old;
         }
+        Ok(game)
+    }
 
-        if !fs::try_exists(&old)
-            .await
-            .with_context(|| format!("Failed to inspect {}", old.display()))?
-        {
-            return Ok(target);
-        }
+    /// Renames the `gameDir` an older launcher left in `data` to what [`GameDir::root`] is now.
+    /// An install that has both keeps both: nothing is merged.
+    pub async fn migrate(data: &Path) -> Result<()> {
+        let old = data.join("gameDir");
+        let new = Self::new(data).root;
 
-        match fs::rename(&old, &target.root).await {
-            Ok(()) => Ok(target),
-            Err(error) => {
-                if fs::try_exists(&target.root).await.unwrap_or(false) {
-                    return Ok(target);
-                }
-
-                warn!(
-                    "Failed to move {} to {}: {}; continuing with {} until it can be moved",
-                    old.display(),
-                    target.root.display(),
-                    error,
-                    old.display()
-                );
-                Ok(Self {
-                    data: target.data,
-                    root: old,
-                })
+        let moved = async {
+            if fs::try_exists(&new).await? || !fs::try_exists(&old).await? {
+                return Ok(());
             }
-        }
+            fs::rename(&old, &new).await
+        };
+        moved
+            .await
+            .with_context(|| format!("Failed to move {} to {}", old.display(), new.display()))
     }
 
     pub fn data(&self) -> &Path {
@@ -126,38 +112,29 @@ impl GameDir {
 mod tests {
     #[cfg(windows)]
     use std::fs::File;
-    #[cfg(unix)]
-    use std::fs::Permissions;
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-
-    use tempfile::tempdir;
-    use tokio::try_join;
 
     use super::*;
 
     #[tokio::test]
     async fn moves_the_game_directories_of_an_older_launcher() -> Result<()> {
-        let data = tempdir()?;
+        let data = tempfile::tempdir()?;
         fs::create_dir_all(data.path().join("gameDir/nextgen/LiquidBounce")).await?;
 
-        let game = GameDir::open(data.path()).await?;
+        GameDir::migrate(data.path()).await?;
 
         assert!(!fs::try_exists(data.path().join("gameDir")).await?);
-        assert_eq!(game.root(), data.path().join("instances"));
-        assert!(fs::try_exists(game.client()).await?);
+        assert!(fs::try_exists(GameDir::new(data.path()).client()).await?);
         Ok(())
     }
 
     #[tokio::test]
     async fn leaves_both_alone_when_the_new_directory_exists() -> Result<()> {
-        let data = tempdir()?;
+        let data = tempfile::tempdir()?;
         fs::create_dir_all(data.path().join("gameDir/legacy")).await?;
         fs::create_dir_all(data.path().join("instances/nextgen")).await?;
 
-        let game = GameDir::open(data.path()).await?;
+        GameDir::migrate(data.path()).await?;
 
-        assert_eq!(game.root(), data.path().join("instances"));
         assert!(fs::try_exists(data.path().join("gameDir/legacy")).await?);
         assert!(!fs::try_exists(data.path().join("instances/legacy")).await?);
         Ok(())
@@ -165,86 +142,40 @@ mod tests {
 
     #[tokio::test]
     async fn does_nothing_on_a_fresh_install() -> Result<()> {
-        let data = tempdir()?;
+        let data = tempfile::tempdir()?;
 
-        let game = GameDir::open(data.path()).await?;
+        GameDir::migrate(data.path()).await?;
 
-        assert_eq!(game.root(), data.path().join("instances"));
-        assert!(!fs::try_exists(game.root()).await?);
+        assert!(!fs::try_exists(data.path().join("instances")).await?);
         Ok(())
     }
 
     #[tokio::test]
-    async fn handles_concurrent_migration() -> Result<()> {
-        let data = tempdir()?;
-        fs::create_dir_all(data.path().join("gameDir/nextgen/LiquidBounce")).await?;
+    async fn opens_the_old_directory_until_it_is_moved() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("instances"));
 
-        let (a, b, c) = try_join!(
-            GameDir::open(data.path()),
-            GameDir::open(data.path()),
-            GameDir::open(data.path()),
-        )?;
+        fs::create_dir_all(data.path().join("gameDir/nextgen")).await?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("gameDir"));
 
-        let instances = data.path().join("instances");
-        assert_eq!(a.root(), instances);
-        assert_eq!(b.root(), instances);
-        assert_eq!(c.root(), instances);
-        assert!(!fs::try_exists(data.path().join("gameDir")).await?);
-        assert!(fs::try_exists(a.client()).await?);
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn falls_back_to_game_dir_when_rename_fails_and_migrates_later() -> Result<()> {
-        let data = tempdir()?;
-        let legacy_client = data.path().join("gameDir/nextgen/LiquidBounce");
-        fs::create_dir_all(&legacy_client).await?;
-
-        // Block renaming inside `data` (like a locked `gameDir` on Windows).
-        fs::set_permissions(data.path(), Permissions::from_mode(0o555)).await?;
-
-        let result: Result<()> = async {
-            let game = GameDir::open(data.path()).await?;
-            // Running as root ignores directory mode bits, so only assert fallback when rename failed.
-            if fs::try_exists(data.path().join("gameDir")).await? {
-                assert_eq!(game.root(), data.path().join("gameDir"));
-                assert_eq!(game.client(), legacy_client);
-                assert!(!fs::try_exists(data.path().join("instances")).await?);
-            }
-            Ok(())
-        }
-        .await;
-
-        fs::set_permissions(data.path(), Permissions::from_mode(0o755)).await?;
-        result?;
-
-        let migrated = GameDir::open(data.path()).await?;
-        assert_eq!(migrated.root(), data.path().join("instances"));
-        assert!(!fs::try_exists(data.path().join("gameDir")).await?);
-        assert!(fs::try_exists(migrated.client()).await?);
+        GameDir::migrate(data.path()).await?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("instances"));
         Ok(())
     }
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn falls_back_to_game_dir_while_file_is_open_and_migrates_later() -> Result<()> {
-        let data = tempdir()?;
-        let legacy_client = data.path().join("gameDir/nextgen/LiquidBounce");
-        fs::create_dir_all(&legacy_client).await?;
+    async fn leaves_the_old_directory_while_a_file_in_it_is_open() -> Result<()> {
+        let data = tempfile::tempdir()?;
+        fs::create_dir_all(data.path().join("gameDir/nextgen")).await?;
+        let open_file = File::create(data.path().join("gameDir/nextgen/latest.log"))?;
 
-        let open_handle = File::create(legacy_client.join("lock"))?;
-        let game = GameDir::open(data.path()).await?;
-        assert_eq!(game.root(), data.path().join("gameDir"));
-        assert_eq!(game.client(), legacy_client);
-        assert!(!fs::try_exists(data.path().join("instances")).await?);
+        assert!(GameDir::migrate(data.path()).await.is_err());
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("gameDir"));
 
-        drop(open_handle);
-
-        let migrated = GameDir::open(data.path()).await?;
-        assert_eq!(migrated.root(), data.path().join("instances"));
-        assert!(!fs::try_exists(data.path().join("gameDir")).await?);
-        assert!(fs::try_exists(migrated.client()).await?);
+        drop(open_file);
+        GameDir::migrate(data.path()).await?;
+        assert_eq!(GameDir::open(data.path()).await?.root(), data.path().join("instances"));
         Ok(())
     }
 }

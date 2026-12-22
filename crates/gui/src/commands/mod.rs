@@ -44,7 +44,6 @@ pub fn failed(action: &str) -> impl FnOnce(Error) -> String + '_ {
     move |error| format!("Unable to {action}: {error:#}")
 }
 
-/// The data directory of the options, moving any legacy `gameDir` to `instances` when possible.
 /// For every command that uses a game directory: its options may name another data directory
 /// than the stored ones.
 pub async fn game_dir(options: &Options) -> Result<GameDir, String> {
